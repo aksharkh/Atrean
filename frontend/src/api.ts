@@ -16,7 +16,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function getHealth(): Promise<Health> {
-  return (await send('/health')).json()
+  // /info, not /health: ad blockers often block requests to paths named /health.
+  return (await send('/info')).json()
 }
 
 /**

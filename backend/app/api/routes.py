@@ -27,7 +27,10 @@ EXAMPLE_QUESTIONS = [
 ]
 
 
+# Two paths, same answer: Render's health check uses /health, and the web app uses /info,
+# because browser ad blockers often block requests to paths named /health on other sites.
 @router.get("/health", response_model=HealthResponse)
+@router.get("/info", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Is the server up, which dates does the data cover, and which model and prompt answer?"""
     _, rows = run_query("SELECT CAST(first_date AS VARCHAR), CAST(last_date AS VARCHAR) FROM data_coverage")

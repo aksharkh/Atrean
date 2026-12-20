@@ -22,6 +22,10 @@ def test_health_reports_data_range():
     assert body["model"] and body["prompt_version"] in ("v1", "v2")
 
 
+def test_info_gives_the_same_answer_as_health():
+    assert client.get("/info").json() == client.get("/health").json()
+
+
 def test_examples_lists_the_six_brief_questions():
     assert len(client.get("/examples").json()["questions"]) == 6
 
