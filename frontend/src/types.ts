@@ -6,6 +6,9 @@ export type PromptVersion = 'v1' | 'v2'
 /** How hard the agent thinks. The backend maps each level to a Claude model. */
 export type Power = 'light' | 'balanced' | 'deep'
 
+/** Where the backend check stands: Render's free server can take a minute to wake up. */
+export type BackendState = 'checking' | 'waking' | 'ready' | 'offline'
+
 export type AnswerStatus = 'answered' | 'cannot_answer' | 'error'
 
 export type Cell = string | number | boolean | null

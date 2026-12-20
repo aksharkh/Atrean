@@ -6,23 +6,43 @@ import { ScrollRail } from './components/ScrollRail'
 import { SuggestionChips } from './components/SuggestionChips'
 import { Turn, type TurnData } from './components/Turn'
 import { formatDate } from './lib/format'
-import type { Health, Power, PromptVersion } from './types'
+import type { BackendState, Health, Power, PromptVersion } from './types'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
-  const [healthError, setHealthError] = useState(false)
+  const [backend, setBackend] = useState<BackendState>('checking')
   const [promptVersion, setPromptVersion] = useState<PromptVersion>('v2')
   const [power, setPower] = useState<Power>('deep')
   const [turns, setTurns] = useState<TurnData[]>([])
 
-  // On first load: check the backend, and learn the data range and the model.
+  // On first load: check the backend, and learn the data range and default power.
+  // The free Render server sleeps when idle and takes up to a minute to wake, failing requests
+  // meanwhile, so keep retrying for a while before calling it offline.
   useEffect(() => {
-    getHealth()
-      .then((result) => {
+    let cancelled = false
+    const giveUpAt = Date.now() + 90_000
+
+    async function check() {
+      try {
+        const result = await getHealth()
+        if (cancelled) return
         setHealth(result)
         setPower(result.default_power)
-      })
-      .catch(() => setHealthError(true))
+        setBackend('ready')
+      } catch {
+        if (cancelled) return
+        if (Date.now() > giveUpAt) {
+          setBackend('offline')
+        } else {
+          setBackend('waking')
+          setTimeout(check, 4000)
+        }
+      }
+    }
+    check()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const busy = turns.some((turn) => turn.state === 'loading')
@@ -47,6 +67,8 @@ export default function App() {
         updateTurn(id, (turn) => ({ ...turn, events: [...turn.events, { ...event, at: Date.now() }] })),
       )
       updateTurn(id, (turn) => ({ ...turn, state: 'done', response, finishedAt: Date.now() }))
+      // An answer arrived, so the backend is up even if the first check gave up.
+      if (backend !== 'ready') getHealth().then((result) => (setHealth(result), setBackend('ready')), () => {})
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       updateTurn(id, (turn) => ({ ...turn, state: 'failed', error: message, finishedAt: Date.now() }))
@@ -70,7 +92,7 @@ export default function App() {
     return (
       <div className="relative flex min-h-svh flex-col overflow-hidden">
         <HeroPhoto className="h-[78vh]" fadeTo="bottom" />
-        <Header health={health} healthError={healthError} />
+        <Header health={health} backend={backend} />
 
         <main className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 pt-24 pb-24">
           <p className="animate-rise text-sm text-ink-soft">{greeting()}</p>
@@ -98,7 +120,7 @@ export default function App() {
   // After the first question: the thread, with the question box pinned to the bottom over a strip of the photo.
   return (
     <div className="min-h-svh">
-      <Header health={health} healthError={healthError} onReset={busy ? undefined : () => setTurns([])} solid />
+      <Header health={health} backend={backend} onReset={busy ? undefined : () => setTurns([])} solid />
       <ScrollRail />
       <main className="mx-auto max-w-3xl px-5 pt-10 pb-64">
         <div className="space-y-20">

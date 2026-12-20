@@ -1,10 +1,10 @@
-import type { Health } from '../types'
+import type { BackendState, Health } from '../types'
 import { DataRangeBadge } from './DataRangeBadge'
-import { PlusIcon } from './Icons'
+import { PlusIcon, Spinner } from './Icons'
 
 interface HeaderProps {
   health: Health | null
-  healthError: boolean
+  backend: BackendState
   /** Shown once a question has been asked: clears the page for a fresh start. */
   onReset?: () => void
   /** Solid bar for the scrolling thread; transparent over the start page. */
@@ -12,7 +12,7 @@ interface HeaderProps {
 }
 
 /** Brand in the top-left corner, data range and actions in the top-right corner. */
-export function Header({ health, healthError, onReset, solid = false }: HeaderProps) {
+export function Header({ health, backend, onReset, solid = false }: HeaderProps) {
   return (
     <header
       className={`top-0 z-20 w-full ${solid ? 'sticky border-b border-black/[0.06] bg-canvas/80 backdrop-blur-md' : 'absolute'}`}
@@ -31,7 +31,13 @@ export function Header({ health, healthError, onReset, solid = false }: HeaderPr
         </button>
 
         <div className="flex items-center gap-3 text-sm">
-          {healthError && <span className="text-ink">Backend offline</span>}
+          {backend === 'waking' && (
+            <span className="flex items-center gap-2 rounded-full border border-black/[0.08] bg-white/60 px-3 py-1.5 text-[13px] text-ink-soft backdrop-blur-md">
+              <Spinner className="size-3.5" />
+              Waking up the server…
+            </span>
+          )}
+          {backend === 'offline' && <span className="text-ink">Backend offline</span>}
           {health && (
             <span className="hidden sm:block">
               <DataRangeBadge health={health} />
