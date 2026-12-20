@@ -1,0 +1,128 @@
+[
+  {
+    "config": "v1",
+    "model": "claude-opus-5-5",
+    "prompt_version": "v1",
+    "outcomes": [
+      {
+        "question": {
+          "id": "q12",
+          "question": "Which single position (one security in one account) had the largest market value on 2026-09-30?",
+          "kind": "label",
+          "expected": "Marlow Engineering plc",
+          "aliases": [
+            "GB1",
+            "Marlow Engineering"
+          ],
+          "note": "ACC-4 GB1 106,796.42 USD"
+        },
+        "passed": true,
+        "detail": "expected Marlow Engineering plc in the first row",
+        "result": {
+          "question": "Which single position (one security in one account) had the largest market value on 2026-09-30?",
+          "status": "answered",
+          "answer": "The largest position on 2026-09-30 was 7247.0 units of Marlow Engineering plc (GB1) in account ACC-4 (owner Tomas Novak), with a market value of 10,679,641.56 USD, based on a price of 1279.0 GBP (dated 2026-09-30) and a GBP-to-USD rate of 1.1522.",
+          "explanation": "Units held were the net of BUY minus SELL transactions up to 2026-09-30 for each account and security pair, multiplied by the latest close price on or before that date and the latest FX rate to USD, then ranked to find the top position; this assumes the 1279.0 close is in GBP as recorded, not in pence.",
+          "sql": "WITH pos AS (SELECT account_id, security_id, SUM(CASE WHEN type='BUY' THEN units WHEN type='SELL' THEN -units ELSE 0 END) AS units FROM transactions WHERE type IN ('BUY','SELL') AND CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY account_id, security_id HAVING SUM(CASE WHEN type='BUY' THEN units WHEN type='SELL' THEN -units ELSE 0 END) > 0), px AS (SELECT security_id, arg_max(close, CAST(date AS DATE)) AS close, MAX(CAST(date AS DATE)) AS price_date FROM prices WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY security_id), fx AS (SELECT currency, arg_max(rate_to_usd, CAST(date AS DATE)) AS rate_to_usd FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY currency), mv AS (SELECT p.account_id, a.owner, p.security_id, s.name AS security_name, s.currency, p.units, px.close AS price, px.price_date, fx.rate_to_usd, p.units * px.close * fx.rate_to_usd AS mv_usd FROM pos p JOIN securities s ON s.security_id = p.security_id JOIN accounts a ON a.account_id = p.account_id JOIN px ON px.security_id = p.security_id JOIN fx ON fx.currency = s.currency) SELECT account_id, owner, security_id, security_name, currency, units, price, price_date, rate_to_usd, ROUND(mv_usd, 2) AS market_value_usd FROM mv ORDER BY mv_usd DESC LIMIT 1",
+          "columns": [
+            "account_id",
+            "owner",
+            "security_id",
+            "security_name",
+            "currency",
+            "units",
+            "price",
+            "price_date",
+            "rate_to_usd",
+            "market_value_usd"
+          ],
+          "rows": [
+            [
+              "ACC-4",
+              "Tomas Novak",
+              "GB1",
+              "Marlow Engineering plc",
+              "GBP",
+              7247.0,
+              1279.0,
+              "2026-09-30",
+              1.1522,
+              10679641.56
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 15128,
+          "input_tokens": 2732,
+          "output_tokens": 1376,
+          "cost_usd": 0.040311
+        }
+      }
+    ]
+  },
+  {
+    "config": "v2",
+    "model": "claude-opus-5-5",
+    "prompt_version": "v2",
+    "outcomes": [
+      {
+        "question": {
+          "id": "q12",
+          "question": "Which single position (one security in one account) had the largest market value on 2026-09-30?",
+          "kind": "label",
+          "expected": "Marlow Engineering plc",
+          "aliases": [
+            "GB1",
+            "Marlow Engineering"
+          ],
+          "note": "ACC-4 GB1 106,796.42 USD"
+        },
+        "passed": true,
+        "detail": "expected Marlow Engineering plc in the first row",
+        "result": {
+          "question": "Which single position (one security in one account) had the largest market value on 2026-09-30?",
+          "status": "answered",
+          "answer": "The largest single position on 2026-09-30 was 7,247 units of Marlow Engineering plc (GB1, equity) in Tomas Novak's ISA account ACC-4, with a market value of 106796.42 USD (priced at 12.79 GBP, converted at a GBP-to-USD rate of 1.1522).",
+          "explanation": "Positions with non-zero units on 2026-09-30 were taken from the daily USD-converted holdings, each valued as units \u00d7 local price \u00d7 FX rate to USD, and ranked by USD market value to pick the top one.",
+          "sql": "SELECT h.account_id, a.owner, a.account_type, h.security_id, s.name AS security_name, h.asset_class, h.units, ROUND(h.price, 4) AS price_local, h.currency, ROUND(h.rate_to_usd, 6) AS rate_to_usd, ROUND(h.value_usd, 2) AS market_value_usd FROM daily_holdings_usd AS h JOIN accounts AS a USING (account_id) JOIN securities AS s USING (security_id) WHERE h.date = '2026-09-30' AND h.units <> 0 ORDER BY h.value_usd DESC LIMIT 1",
+          "columns": [
+            "account_id",
+            "owner",
+            "account_type",
+            "security_id",
+            "security_name",
+            "asset_class",
+            "units",
+            "price_local",
+            "currency",
+            "rate_to_usd",
+            "market_value_usd"
+          ],
+          "rows": [
+            [
+              "ACC-4",
+              "Tomas Novak",
+              "ISA",
+              "GB1",
+              "Marlow Engineering plc",
+              "equity",
+              7247.0,
+              12.79,
+              "GBP",
+              1.1522,
+              106796.42
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 6172,
+          "input_tokens": 3864,
+          "output_tokens": 428,
+          "cost_usd": 0.024834
+        }
+      }
+    ]
+  }
+]

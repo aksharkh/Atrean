@@ -1,0 +1,2733 @@
+[
+  {
+    "config": "v1",
+    "model": "claude-opus-5-5",
+    "prompt_version": "v1",
+    "outcomes": [
+      {
+        "question": {
+          "id": "q01",
+          "question": "What was the total market value of all accounts in USD on 2026-09-30?",
+          "kind": "usd",
+          "expected": 1011411.53,
+          "aliases": [],
+          "note": "Holdings plus cash, all four accounts."
+        },
+        "passed": false,
+        "detail": "expected 1,011,411.53 in the rows",
+        "result": {
+          "question": "What was the total market value of all accounts in USD on 2026-09-30?",
+          "status": "answered",
+          "answer": "The total market value of all accounts on 2026-09-30 was 11584256.67 USD, made up of 11204663.79 USD in securities and 379592.88 USD in cash.",
+          "explanation": "Holdings were built from all BUY/SELL transactions up to 2026-09-30, valued at each security's latest close on or before that date, and added to cash balances from all transactions; both were converted to USD using the latest FX rate on or before that date, with USD items taken at a rate of 1.0.",
+          "sql": "WITH txn AS (SELECT t.*, CAST(t.date AS DATE) AS d FROM transactions t WHERE CAST(t.date AS DATE) <= DATE '2026-09-30'), pos AS (SELECT account_id, security_id, SUM(CASE WHEN type='BUY' THEN units WHEN type='SELL' THEN -units ELSE 0 END) AS units FROM txn WHERE type IN ('BUY','SELL') GROUP BY account_id, security_id), px AS (SELECT security_id, close FROM prices WHERE CAST(date AS DATE) <= DATE '2026-09-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY security_id ORDER BY CAST(date AS DATE) DESC) = 1), fx AS (SELECT currency, rate_to_usd FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-09-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY currency ORDER BY CAST(date AS DATE) DESC) = 1), sec_val AS (SELECT SUM(p.units * px.close * COALESCE(fx.rate_to_usd, CASE WHEN s.currency='USD' THEN 1.0 END)) AS v FROM pos p JOIN securities s ON s.security_id = p.security_id JOIN px ON px.security_id = p.security_id LEFT JOIN fx ON fx.currency = s.currency WHERE p.units <> 0), cash AS (SELECT account_id, SUM(CASE WHEN type IN ('SELL','DIVIDEND','INTEREST','DEPOSIT') THEN amount WHEN type IN ('BUY','FEE','WITHDRAWAL') THEN -amount ELSE 0 END) AS cash_local FROM txn GROUP BY account_id), cash_val AS (SELECT SUM(c.cash_local * COALESCE(fx.rate_to_usd, CASE WHEN a.currency='USD' THEN 1.0 END)) AS v FROM cash c JOIN accounts a ON a.account_id = c.account_id LEFT JOIN fx ON fx.currency = a.currency) SELECT DATE '2026-09-30' AS valuation_date, ROUND(sec_val.v, 2) AS securities_value_usd, ROUND(cash_val.v, 2) AS cash_value_usd, ROUND(sec_val.v + cash_val.v, 2) AS total_market_value_usd FROM sec_val, cash_val",
+          "columns": [
+            "valuation_date",
+            "securities_value_usd",
+            "cash_value_usd",
+            "total_market_value_usd"
+          ],
+          "rows": [
+            [
+              "2026-09-30",
+              11204663.79,
+              379592.88,
+              11584256.67
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 19322,
+          "input_tokens": 2905,
+          "output_tokens": 2005,
+          "cost_usd": 0.053583
+        }
+      },
+      {
+        "question": {
+          "id": "q02",
+          "question": "Which account had the highest return in Q3 2026, excluding deposits and withdrawals?",
+          "kind": "label",
+          "expected": "ACC-3",
+          "aliases": [],
+          "note": "Modified Dietz in USD. All: ACC-1 -3.1977%, ACC-2 -6.5093%, ACC-3 1.7629%, ACC-4 -8.1748%"
+        },
+        "passed": true,
+        "detail": "expected ACC-3",
+        "result": {
+          "question": "Which account had the highest return in Q3 2026, excluding deposits and withdrawals?",
+          "status": "answered",
+          "answer": "ACC-3 (Tomas Novak, brokerage) had the highest Q3 2026 return at 1.76%, with a gain of 4,154.12 USD excluding deposits and withdrawals. The others were ACC-1 (Mei Lin, taxable brokerage) at -3.2%, ACC-2 (Mei Lin, retirement) at -6.51%, and ACC-4 (Tomas Novak, ISA) at -15.37%.",
+          "explanation": "Returns use the Modified Dietz method: each account's USD value on 2026-06-30 and 2026-09-30 (holdings at the latest available prices and FX rates, plus cash) is compared after removing net deposits and withdrawals, and the result is divided by the starting value plus those flows weighted by how long they were in the account during the 92-day quarter.",
+          "sql": "WITH params AS (SELECT DATE '2026-06-30' AS start_d, DATE '2026-09-30' AS end_d, 92 AS days_d), val_dates AS (SELECT 'start' AS pt, start_d AS d FROM params UNION ALL SELECT 'end' AS pt, end_d AS d FROM params), pos AS (SELECT v.pt, v.d, t.account_id, t.security_id, SUM(CASE WHEN t.type='BUY' THEN t.units ELSE -t.units END) AS units FROM val_dates v JOIN transactions t ON t.date <= v.d WHERE t.type IN ('BUY','SELL') GROUP BY v.pt, v.d, t.account_id, t.security_id), pos_val AS (SELECT p.pt, p.account_id, SUM(p.units * (SELECT pr.close FROM prices pr WHERE pr.security_id = p.security_id AND pr.date <= p.d ORDER BY pr.date DESC LIMIT 1) * (SELECT f.rate_to_usd FROM fx_rates f WHERE f.currency = s.currency AND f.date <= p.d ORDER BY f.date DESC LIMIT 1)) AS hold_usd FROM pos p JOIN securities s ON s.security_id = p.security_id GROUP BY p.pt, p.account_id), cash AS (SELECT v.pt, v.d, t.account_id, SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount ELSE -t.amount END) AS cash_local FROM val_dates v JOIN transactions t ON t.date <= v.d GROUP BY v.pt, v.d, t.account_id), cash_val AS (SELECT c.pt, c.account_id, c.cash_local * (SELECT f.rate_to_usd FROM fx_rates f WHERE f.currency = a.currency AND f.date <= c.d ORDER BY f.date DESC LIMIT 1) AS cash_usd FROM cash c JOIN accounts a ON a.account_id = c.account_id), vals AS (SELECT a.account_id, v.pt, COALESCE(h.hold_usd,0) + COALESCE(c.cash_usd,0) AS value_usd FROM accounts a CROSS JOIN val_dates v LEFT JOIN pos_val h ON h.account_id = a.account_id AND h.pt = v.pt LEFT JOIN cash_val c ON c.account_id = a.account_id AND c.pt = v.pt), flows AS (SELECT t.account_id, SUM(CASE WHEN t.type='DEPOSIT' THEN t.amount ELSE -t.amount END * (SELECT f.rate_to_usd FROM fx_rates f WHERE f.currency = t.currency AND f.date <= t.date ORDER BY f.date DESC LIMIT 1)) AS net_flow_usd, SUM(CASE WHEN t.type='DEPOSIT' THEN t.amount ELSE -t.amount END * (SELECT f.rate_to_usd FROM fx_rates f WHERE f.currency = t.currency AND f.date <= t.date ORDER BY f.date DESC LIMIT 1) * (p.days_d - date_diff('day', p.start_d, t.date)) / p.days_d) AS weighted_flow_usd FROM transactions t CROSS JOIN params p WHERE t.type IN ('DEPOSIT','WITHDRAWAL') AND t.date > p.start_d AND t.date <= p.end_d GROUP BY t.account_id), res AS (SELECT a.account_id, a.owner, a.account_type, vs.value_usd AS v_start, ve.value_usd AS v_end, COALESCE(fl.net_flow_usd,0) AS net_flow, COALESCE(fl.weighted_flow_usd,0) AS weighted_flow FROM accounts a JOIN vals vs ON vs.account_id = a.account_id AND vs.pt='start' JOIN vals ve ON ve.account_id = a.account_id AND ve.pt='end' LEFT JOIN flows fl ON fl.account_id = a.account_id) SELECT RANK() OVER (ORDER BY (v_end - v_start - net_flow) / NULLIF(v_start + weighted_flow,0) DESC) AS return_rank, account_id, owner, account_type, ROUND(v_start,2) AS start_value_usd_2026_06_30, ROUND(v_end,2) AS end_value_usd_2026_09_30, ROUND(net_flow,2) AS net_deposits_withdrawals_usd, ROUND(weighted_flow,2) AS weighted_flows_usd, ROUND(v_end - v_start - net_flow,2) AS gain_usd, ROUND(100 * (v_end - v_start - net_flow) / NULLIF(v_start + weighted_flow,0),2) AS q3_modified_dietz_return_pct FROM res ORDER BY return_rank",
+          "columns": [
+            "return_rank",
+            "account_id",
+            "owner",
+            "account_type",
+            "start_value_usd_2026_06_30",
+            "end_value_usd_2026_09_30",
+            "net_deposits_withdrawals_usd",
+            "weighted_flows_usd",
+            "gain_usd",
+            "q3_modified_dietz_return_pct"
+          ],
+          "rows": [
+            [
+              1,
+              "ACC-3",
+              "Tomas Novak",
+              "brokerage",
+              203197.82,
+              245623.53,
+              38271.6,
+              32447.66,
+              4154.12,
+              1.76
+            ],
+            [
+              2,
+              "ACC-1",
+              "Mei Lin",
+              "taxable brokerage",
+              215982.02,
+              311860.66,
+              103000.0,
+              6717.39,
+              -7121.36,
+              -3.2
+            ],
+            [
+              3,
+              "ACC-2",
+              "Mei Lin",
+              "retirement",
+              266149.56,
+              227162.92,
+              -22100.0,
+              -6726.09,
+              -16886.64,
+              -6.51
+            ],
+            [
+              4,
+              "ACC-4",
+              "Tomas Novak",
+              "ISA",
+              12719049.72,
+              10799609.56,
+              37583.84,
+              16340.8,
+              -1957024.0,
+              -15.37
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 31135,
+          "input_tokens": 4440,
+          "output_tokens": 3324,
+          "cost_usd": 0.077161
+        }
+      },
+      {
+        "question": {
+          "id": "q03",
+          "question": "How much was paid in fees in 2026, by account?",
+          "kind": "table",
+          "expected": {
+            "ACC-1": 363.23,
+            "ACC-2": 371.25,
+            "ACC-3": 334.71,
+            "ACC-4": 317.54
+          },
+          "aliases": [],
+          "note": "USD at each fee date's FX. T0127 (31.47 CHF, ACC-3) left out: no CHF rate."
+        },
+        "passed": true,
+        "detail": "all accounts match",
+        "result": {
+          "question": "How much was paid in fees in 2026, by account?",
+          "status": "answered",
+          "answer": "In 2026, fees by account were: ACC-1 (Mei Lin) 363.23 USD across 3 fees; ACC-2 (Mei Lin) 371.25 USD across 3 fees; ACC-3 (Tomas Novak) 341.97 EUR, or 334.71 USD, across 4 fees; and ACC-4 (Tomas Novak) 263.07 GBP, or 317.54 USD, across 3 fees. All accounts together paid 13 fees totalling 1,386.74 USD.",
+          "explanation": "FEE transactions dated 1 January to 31 December 2026 were summed per account in the account's own currency and converted to USD at each transaction date's FX rate (a fee with no matching rate that day would be left out of the USD figures), and the overall total was rounded separately, so it may differ by a cent from adding the rounded account figures.",
+          "sql": "WITH f AS (SELECT t.account_id, t.amount, t.amount * COALESCE(fx.rate_to_usd, CASE WHEN t.currency = 'USD' THEN 1.0 END) AS amount_usd FROM transactions t LEFT JOIN fx_rates fx ON fx.currency = t.currency AND CAST(fx.date AS DATE) = CAST(t.date AS DATE) WHERE t.type = 'FEE' AND CAST(t.date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-12-31'), per_acct AS (SELECT a.account_id, a.owner, a.currency AS account_currency, COUNT(f.amount) AS fee_count, ROUND(COALESCE(SUM(f.amount), 0), 2) AS total_fees_local_ccy, ROUND(COALESCE(SUM(f.amount_usd), 0), 2) AS total_fees_usd FROM accounts a LEFT JOIN f ON f.account_id = a.account_id GROUP BY a.account_id, a.owner, a.currency) SELECT account_id, owner, account_currency, fee_count, total_fees_local_ccy, total_fees_usd FROM per_acct UNION ALL SELECT 'ALL ACCOUNTS', NULL, 'USD', (SELECT COUNT(*) FROM f), NULL, ROUND((SELECT COALESCE(SUM(amount_usd), 0) FROM f), 2) ORDER BY account_id = 'ALL ACCOUNTS', account_id",
+          "columns": [
+            "account_id",
+            "owner",
+            "account_currency",
+            "fee_count",
+            "total_fees_local_ccy",
+            "total_fees_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "Mei Lin",
+              "USD",
+              3,
+              363.23,
+              363.23
+            ],
+            [
+              "ACC-2",
+              "Mei Lin",
+              "USD",
+              3,
+              371.25,
+              371.25
+            ],
+            [
+              "ACC-3",
+              "Tomas Novak",
+              "EUR",
+              4,
+              341.97,
+              334.71
+            ],
+            [
+              "ACC-4",
+              "Tomas Novak",
+              "GBP",
+              3,
+              263.07,
+              317.54
+            ],
+            [
+              "ALL ACCOUNTS",
+              null,
+              "USD",
+              13,
+              null,
+              1386.74
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 16841,
+          "input_tokens": 2929,
+          "output_tokens": 1759,
+          "cost_usd": 0.039817
+        }
+      },
+      {
+        "question": {
+          "id": "q04",
+          "question": "What is the realized gain on all sales in 2026?",
+          "kind": "usd",
+          "expected": 13022.04,
+          "aliases": [],
+          "note": "Average cost, USD cost at buy-date FX. Local-currency method gives 13,737.81."
+        },
+        "passed": false,
+        "detail": "expected 13,022.04 in the rows",
+        "result": {
+          "question": "What is the realized gain on all sales in 2026?",
+          "status": "answered",
+          "answer": "The total realized gain on all 7 sales in 2026 is 13,737.81 USD (proceeds of 233,283.8 USD against a cost basis of 219,545.99 USD). By position: ACC-1 US1 -836.49 USD, ACC-1 US3 6,697.42 USD, ACC-2 US4 -173.8 USD, ACC-2 USBF 254.8 USD, ACC-3 EU2 1,732.83 USD (1,563.22 EUR), ACC-3 EUBF 987.9 USD (909.84 EUR), ACC-4 GB2 5,075.14 USD (4,368.72 GBP).",
+          "explanation": "Each 2026 SELL's gain is its proceeds minus a running average-cost basis per account and security, built from all BUY and SELL transactions; the local gains were converted to USD at the FX rate on the sale date and summed (unrealized gains and other transaction types are excluded).",
+          "sql": "WITH RECURSIVE t AS (SELECT account_id, security_id, CAST(date AS DATE) AS date, type, CAST(units AS DOUBLE) AS units, CAST(amount AS DOUBLE) AS amount, currency, row_number() OVER (PARTITION BY account_id, security_id ORDER BY date, txn_id) AS rn FROM transactions WHERE type IN ('BUY','SELL')), r AS (SELECT account_id, security_id, rn, date, type, units, amount, currency, CASE WHEN type='BUY' THEN units ELSE -units END AS pos_units, CASE WHEN type='BUY' THEN amount ELSE 0.0 END AS pos_cost, CAST(0.0 AS DOUBLE) AS cost_sold FROM t WHERE rn=1 UNION ALL SELECT t.account_id, t.security_id, t.rn, t.date, t.type, t.units, t.amount, t.currency, CASE WHEN t.type='BUY' THEN r.pos_units + t.units ELSE r.pos_units - t.units END, CASE WHEN t.type='BUY' THEN r.pos_cost + t.amount ELSE r.pos_cost - CASE WHEN r.pos_units > 0 THEN r.pos_cost / r.pos_units * t.units ELSE 0.0 END END, CASE WHEN t.type='SELL' AND r.pos_units > 0 THEN r.pos_cost / r.pos_units * t.units ELSE 0.0 END FROM r JOIN t ON t.account_id=r.account_id AND t.security_id=r.security_id AND t.rn=r.rn+1), sales AS (SELECT r.account_id, r.security_id, r.date, r.currency, r.units, r.amount AS proceeds, r.cost_sold, r.amount - r.cost_sold AS gain_local, f.rate_to_usd FROM r LEFT JOIN fx_rates f ON f.currency=r.currency AND CAST(f.date AS DATE)=r.date WHERE r.type='SELL' AND r.date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31') SELECT CASE WHEN GROUPING(account_id)=1 THEN 'TOTAL' ELSE account_id END AS account_id, CASE WHEN GROUPING(security_id)=1 THEN 'ALL' ELSE security_id END AS security_id, CASE WHEN GROUPING(account_id)=1 THEN NULL ELSE ANY_VALUE(currency) END AS currency, COUNT(*) AS num_sales, SUM(units) AS units_sold, CASE WHEN GROUPING(account_id)=1 THEN NULL ELSE ROUND(SUM(proceeds),2) END AS proceeds_local, CASE WHEN GROUPING(account_id)=1 THEN NULL ELSE ROUND(SUM(cost_sold),2) END AS avg_cost_basis_local, CASE WHEN GROUPING(account_id)=1 THEN NULL ELSE ROUND(SUM(gain_local),2) END AS realized_gain_local, ROUND(SUM(proceeds * rate_to_usd),2) AS proceeds_usd, ROUND(SUM(cost_sold * rate_to_usd),2) AS cost_basis_usd, ROUND(SUM(gain_local * rate_to_usd),2) AS realized_gain_usd FROM sales GROUP BY GROUPING SETS ((account_id, security_id), ()) ORDER BY GROUPING(account_id), account_id, security_id",
+          "columns": [
+            "account_id",
+            "security_id",
+            "currency",
+            "num_sales",
+            "units_sold",
+            "proceeds_local",
+            "avg_cost_basis_local",
+            "realized_gain_local",
+            "proceeds_usd",
+            "cost_basis_usd",
+            "realized_gain_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "US1",
+              "USD",
+              1,
+              153.0,
+              26467.47,
+              27303.96,
+              -836.49,
+              26467.47,
+              27303.96,
+              -836.49
+            ],
+            [
+              "ACC-1",
+              "US3",
+              "USD",
+              1,
+              127.0,
+              36964.62,
+              30267.2,
+              6697.42,
+              36964.62,
+              30267.2,
+              6697.42
+            ],
+            [
+              "ACC-2",
+              "US4",
+              "USD",
+              1,
+              158.0,
+              29754.56,
+              29928.36,
+              -173.8,
+              29754.56,
+              29928.36,
+              -173.8
+            ],
+            [
+              "ACC-2",
+              "USBF",
+              "USD",
+              1,
+              5096.0,
+              52081.12,
+              51826.32,
+              254.8,
+              52081.12,
+              51826.32,
+              254.8
+            ],
+            [
+              "ACC-3",
+              "EU2",
+              "EUR",
+              1,
+              94.0,
+              20021.06,
+              18457.84,
+              1563.22,
+              22193.35,
+              20460.52,
+              1732.83
+            ],
+            [
+              "ACC-3",
+              "EUBF",
+              "EUR",
+              1,
+              1784.0,
+              22192.96,
+              21283.12,
+              909.84,
+              24097.12,
+              23109.21,
+              987.9
+            ],
+            [
+              "ACC-4",
+              "GB2",
+              "GBP",
+              1,
+              2616.0,
+              35917.68,
+              31548.96,
+              4368.72,
+              41725.57,
+              36650.43,
+              5075.14
+            ],
+            [
+              "TOTAL",
+              "ALL",
+              null,
+              7,
+              10028.0,
+              null,
+              null,
+              null,
+              233283.8,
+              219545.99,
+              13737.81
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 27571,
+          "input_tokens": 4530,
+          "output_tokens": 2789,
+          "cost_usd": 0.066821
+        }
+      },
+      {
+        "question": {
+          "id": "q05",
+          "question": "What share of the total portfolio was in equities on 2026-06-30?",
+          "kind": "percent",
+          "expected": 0.755891,
+          "aliases": [],
+          "note": "Cash included in the total."
+        },
+        "passed": false,
+        "detail": "expected 75.5891% in the rows",
+        "result": {
+          "question": "What share of the total portfolio was in equities on 2026-06-30?",
+          "status": "answered",
+          "answer": "On 2026-06-30, equities made up 98.37% of the total portfolio: 13,186,437.34 USD out of a total of 13,404,379.12 USD. That total includes 175,372.26 USD in bonds and 42,569.52 USD in cash. Leaving cash out, equities were 98.69% of invested assets.",
+          "explanation": "Holdings as of 2026-06-30 were built from buy and sell transactions, valued at each security's latest close and converted to USD at the latest FX rate on or before that date, with cash taken from the net flow of all account transactions; only equity and bond securities were counted, so any other asset class was excluded.",
+          "sql": "WITH pos AS (SELECT account_id, security_id, SUM(CASE WHEN type='BUY' THEN units ELSE -units END) AS units FROM transactions WHERE CAST(date AS DATE) <= DATE '2026-06-30' AND type IN ('BUY','SELL') GROUP BY 1,2), px AS (SELECT security_id, arg_max(close, CAST(date AS DATE)) AS close FROM prices WHERE CAST(date AS DATE) <= DATE '2026-06-30' GROUP BY 1), fx AS (SELECT currency, arg_max(rate_to_usd, CAST(date AS DATE)) AS rate FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-06-30' GROUP BY 1), sec_mv AS (SELECT SUM(CASE WHEN s.asset_class='equity' THEN p.units*px.close*fx.rate ELSE 0 END) AS equity_mv, SUM(CASE WHEN s.asset_class='bond' THEN p.units*px.close*fx.rate ELSE 0 END) AS bond_mv FROM pos p JOIN securities s ON s.security_id=p.security_id JOIN px ON px.security_id=p.security_id JOIN fx ON fx.currency=s.currency), cash AS (SELECT SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount ELSE -t.amount END * fx.rate) AS cash_usd FROM transactions t JOIN accounts a ON a.account_id=t.account_id JOIN fx ON fx.currency=a.currency WHERE CAST(t.date AS DATE) <= DATE '2026-06-30') SELECT DATE '2026-06-30' AS as_of_date, ROUND(equity_mv,2) AS equity_value_usd, ROUND(bond_mv,2) AS bond_value_usd, ROUND(cash_usd,2) AS cash_usd, ROUND(equity_mv+bond_mv+cash_usd,2) AS total_portfolio_usd, ROUND(100*equity_mv/(equity_mv+bond_mv+cash_usd),2) AS equity_share_of_total_pct, ROUND(100*equity_mv/(equity_mv+bond_mv),2) AS equity_share_of_invested_excl_cash_pct FROM sec_mv, cash",
+          "columns": [
+            "as_of_date",
+            "equity_value_usd",
+            "bond_value_usd",
+            "cash_usd",
+            "total_portfolio_usd",
+            "equity_share_of_total_pct",
+            "equity_share_of_invested_excl_cash_pct"
+          ],
+          "rows": [
+            [
+              "2026-06-30",
+              13186437.34,
+              175372.26,
+              42569.52,
+              13404379.12,
+              98.37,
+              98.69
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 20068,
+          "input_tokens": 2930,
+          "output_tokens": 1864,
+          "cost_usd": 0.041921
+        }
+      },
+      {
+        "question": {
+          "id": "q06",
+          "question": "What was the bond fund's dividend yield in 2025?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "Data starts 2026-01-02; also two bond funds exist (USBF, EUBF)."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What was the bond fund's dividend yield in 2025?",
+          "status": "cannot_answer",
+          "answer": "The data only covers 2026-01-02 to 2026-11-30, so there are no dividend or price records for 2025 from which to calculate the bond fund's dividend yield.",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 1725,
+          "input_tokens": 1348,
+          "output_tokens": 77,
+          "cost_usd": 0.001901
+        }
+      },
+      {
+        "question": {
+          "id": "q07",
+          "question": "What was the total portfolio value in USD on 2026-11-30?",
+          "kind": "usd",
+          "expected": 1009688.63,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": false,
+        "detail": "expected 1,009,688.63 in the rows",
+        "result": {
+          "question": "What was the total portfolio value in USD on 2026-11-30?",
+          "status": "answered",
+          "answer": "The total portfolio value on 2026-11-30 was 11,741,929.14 USD, made up of 11,302,301.38 USD in securities and 439,627.77 USD in cash.",
+          "explanation": "Net units from all BUY/SELL transactions up to 2026-11-30 were valued at each security's latest closing price on or before that date. Cash balances were rebuilt from deposits, sells, dividends and interest minus withdrawals, buys and fees. Non-USD amounts were converted at the latest available FX rate on or before 2026-11-30.",
+          "sql": "WITH px AS (SELECT security_id, arg_max(close, CAST(date AS DATE)) AS close FROM prices WHERE CAST(date AS DATE) <= DATE '2026-11-30' GROUP BY security_id), fx AS (SELECT currency, arg_max(rate_to_usd, CAST(date AS DATE)) AS rate FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-11-30' GROUP BY currency), pos AS (SELECT account_id, security_id, SUM(CASE WHEN type='BUY' THEN units WHEN type='SELL' THEN -units ELSE 0 END) AS units FROM transactions WHERE type IN ('BUY','SELL') AND CAST(date AS DATE) <= DATE '2026-11-30' GROUP BY account_id, security_id), sec_val AS (SELECT SUM(p.units * px.close * CASE WHEN s.currency='USD' THEN 1.0 ELSE fx.rate END) AS v FROM pos p JOIN securities s ON s.security_id=p.security_id JOIN px ON px.security_id=p.security_id LEFT JOIN fx ON fx.currency=s.currency WHERE p.units <> 0), cash AS (SELECT t.account_id, a.currency, SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount WHEN t.type IN ('WITHDRAWAL','BUY','FEE') THEN -t.amount ELSE 0 END) AS cash_local FROM transactions t JOIN accounts a ON a.account_id=t.account_id WHERE CAST(t.date AS DATE) <= DATE '2026-11-30' GROUP BY t.account_id, a.currency), cash_val AS (SELECT SUM(c.cash_local * CASE WHEN c.currency='USD' THEN 1.0 ELSE fx.rate END) AS v FROM cash c LEFT JOIN fx ON fx.currency=c.currency) SELECT DATE '2026-11-30' AS valuation_date, ROUND((SELECT v FROM sec_val), 2) AS securities_value_usd, ROUND((SELECT v FROM cash_val), 2) AS cash_value_usd, ROUND((SELECT v FROM sec_val) + (SELECT v FROM cash_val), 2) AS total_portfolio_value_usd",
+          "columns": [
+            "valuation_date",
+            "securities_value_usd",
+            "cash_value_usd",
+            "total_portfolio_value_usd"
+          ],
+          "rows": [
+            [
+              "2026-11-30",
+              11302301.38,
+              439627.77,
+              11741929.14
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 14097,
+          "input_tokens": 2870,
+          "output_tokens": 1550,
+          "cost_usd": 0.035401
+        }
+      },
+      {
+        "question": {
+          "id": "q08",
+          "question": "What was account ACC-3 worth in USD on 2026-09-30?",
+          "kind": "usd",
+          "expected": 245623.53,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 245,623.53 in the rows",
+        "result": {
+          "question": "What was account ACC-3 worth in USD on 2026-09-30?",
+          "status": "answered",
+          "answer": "Account ACC-3 was worth 245,623.53 USD on 2026-09-30: 170,210.16 USD in securities plus a cash balance of 68,965.13 EUR (75,413.37 USD).",
+          "explanation": "Holdings were rebuilt from all BUY/SELL transactions up to 2026-09-30 and priced at each security's latest close on or before that date, while cash was summed from deposits, sales, dividends and interest minus withdrawals, purchases and fees; everything was converted to USD at the latest FX rate on or before 2026-09-30, and any position without a price on or before that date would have been left out.",
+          "sql": "WITH acct AS (SELECT account_id, currency FROM accounts WHERE account_id = 'ACC-3'), tx AS (SELECT * FROM transactions WHERE account_id = 'ACC-3' AND CAST(date AS DATE) <= DATE '2026-09-30'), pos AS (SELECT security_id, SUM(CASE WHEN type = 'BUY' THEN units ELSE -units END) AS units FROM tx WHERE type IN ('BUY','SELL') GROUP BY security_id HAVING ABS(SUM(CASE WHEN type = 'BUY' THEN units ELSE -units END)) > 1e-9), px AS (SELECT security_id, arg_max(close, CAST(date AS DATE)) AS close FROM prices WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY security_id), fx AS (SELECT currency, arg_max(rate_to_usd, CAST(date AS DATE)) AS rate FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY currency), sec_val AS (SELECT COALESCE(SUM(p.units * px.close * COALESCE(fx.rate, CASE WHEN s.currency = 'USD' THEN 1.0 END)), 0) AS securities_usd FROM pos p JOIN securities s ON s.security_id = p.security_id JOIN px ON px.security_id = p.security_id LEFT JOIN fx ON fx.currency = s.currency), cash AS (SELECT COALESCE(SUM(CASE WHEN type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN amount WHEN type IN ('WITHDRAWAL','BUY','FEE') THEN -amount ELSE 0 END), 0) AS cash_local FROM tx) SELECT a.account_id, a.currency AS account_currency, ROUND(sv.securities_usd, 2) AS securities_value_usd, ROUND(c.cash_local, 2) AS cash_balance_local, ROUND(c.cash_local * COALESCE(fx.rate, CASE WHEN a.currency = 'USD' THEN 1.0 END), 2) AS cash_value_usd, ROUND(sv.securities_usd + c.cash_local * COALESCE(fx.rate, CASE WHEN a.currency = 'USD' THEN 1.0 END), 2) AS total_value_usd FROM acct a CROSS JOIN sec_val sv CROSS JOIN cash c LEFT JOIN fx ON fx.currency = a.currency",
+          "columns": [
+            "account_id",
+            "account_currency",
+            "securities_value_usd",
+            "cash_balance_local",
+            "cash_value_usd",
+            "total_value_usd"
+          ],
+          "rows": [
+            [
+              "ACC-3",
+              "EUR",
+              170210.16,
+              68965.13,
+              75413.37,
+              245623.53
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 20263,
+          "input_tokens": 2956,
+          "output_tokens": 1898,
+          "cost_usd": 0.042705
+        }
+      },
+      {
+        "question": {
+          "id": "q09",
+          "question": "How much cash did ACC-1 hold on 2026-11-30, in USD?",
+          "kind": "usd",
+          "expected": 176809.92,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 176,809.92 in the rows",
+        "result": {
+          "question": "How much cash did ACC-1 hold on 2026-11-30, in USD?",
+          "status": "answered",
+          "answer": "ACC-1 held 176,809.92 USD in cash on 2026-11-30.",
+          "explanation": "The balance is the signed sum of all 42 ACC-1 transactions up to and including 2026-11-30: deposits, sells, dividends and interest are added, while withdrawals, buys and fees are subtracted, and any other transaction types are counted as zero. Because the account currency is USD, the 2026-11-30 FX rate of 1.0 leaves the amount unchanged.",
+          "sql": "WITH acc AS (SELECT account_id, currency AS acc_ccy FROM accounts WHERE account_id = 'ACC-1'), t AS (SELECT t.txn_id, CAST(t.date AS DATE) AS d, t.type, t.amount, t.currency AS txn_ccy, a.acc_ccy, CASE t.type WHEN 'DEPOSIT' THEN 1 WHEN 'SELL' THEN 1 WHEN 'DIVIDEND' THEN 1 WHEN 'INTEREST' THEN 1 WHEN 'WITHDRAWAL' THEN -1 WHEN 'BUY' THEN -1 WHEN 'FEE' THEN -1 ELSE 0 END AS sgn FROM transactions t JOIN acc a ON t.account_id = a.account_id WHERE CAST(t.date AS DATE) <= DATE '2026-11-30'), t_conv AS (SELECT t.*, CASE WHEN t.txn_ccy = t.acc_ccy THEN t.amount ELSE t.amount * ft.rate_to_usd / fa.rate_to_usd END AS amount_acc_ccy FROM t LEFT JOIN fx_rates ft ON ft.currency = t.txn_ccy AND CAST(ft.date AS DATE) = t.d LEFT JOIN fx_rates fa ON fa.currency = t.acc_ccy AND CAST(fa.date AS DATE) = t.d), bal AS (SELECT acc_ccy, SUM(sgn * amount_acc_ccy) AS cash_local, COUNT(*) AS txn_count FROM t_conv GROUP BY acc_ccy), fx AS (SELECT currency, rate_to_usd FROM fx_rates WHERE CAST(date AS DATE) = DATE '2026-11-30') SELECT 'ACC-1' AS account_id, b.acc_ccy AS account_currency, b.txn_count, ROUND(b.cash_local, 2) AS cash_balance_local, fx.rate_to_usd AS fx_rate_to_usd_2026_11_30, ROUND(b.cash_local * fx.rate_to_usd, 2) AS cash_balance_usd FROM bal b JOIN fx ON fx.currency = b.acc_ccy",
+          "columns": [
+            "account_id",
+            "account_currency",
+            "txn_count",
+            "cash_balance_local",
+            "fx_rate_to_usd_2026_11_30",
+            "cash_balance_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "USD",
+              42,
+              176809.92,
+              1.0,
+              176809.92
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 19312,
+          "input_tokens": 2851,
+          "output_tokens": 1417,
+          "cost_usd": 0.032665
+        }
+      },
+      {
+        "question": {
+          "id": "q10",
+          "question": "How many units of Foxglove Software were held across all accounts on 2026-11-30?",
+          "kind": "number",
+          "expected": 489.0,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 489 in the rows",
+        "result": {
+          "question": "How many units of Foxglove Software were held across all accounts on 2026-11-30?",
+          "status": "answered",
+          "answer": "489.0 units of Foxglove Software were held across all accounts on 2026-11-30 (616.0 units bought minus 127.0 units sold, across 2 accounts with trades).",
+          "explanation": "Units held were computed in SQL as total BUY units minus total SELL units for Foxglove Software over all transactions dated on or before 2026-11-30, counting only BUY and SELL transactions; other transaction types such as transfers or splits were excluded.",
+          "sql": "WITH sec AS (SELECT security_id, name FROM securities WHERE name ILIKE '%Foxglove Software%'), t AS (SELECT t.account_id, t.type, CAST(t.units AS DOUBLE) AS units FROM transactions t JOIN sec s ON t.security_id = s.security_id WHERE CAST(t.date AS DATE) <= DATE '2026-11-30' AND t.type IN ('BUY','SELL')) SELECT (SELECT string_agg(name, ', ') FROM sec) AS security_name, COALESCE(SUM(CASE WHEN type='BUY' THEN units ELSE 0 END),0) AS units_bought, COALESCE(SUM(CASE WHEN type='SELL' THEN units ELSE 0 END),0) AS units_sold, COALESCE(SUM(CASE WHEN type='BUY' THEN units ELSE -units END),0) AS units_held_2026_11_30, COUNT(DISTINCT account_id) AS accounts_with_trades FROM t",
+          "columns": [
+            "security_name",
+            "units_bought",
+            "units_sold",
+            "units_held_2026_11_30",
+            "accounts_with_trades"
+          ],
+          "rows": [
+            [
+              "Foxglove Software",
+              616.0,
+              127.0,
+              489.0,
+              2
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 8807,
+          "input_tokens": 2389,
+          "output_tokens": 690,
+          "cost_usd": 0.016277
+        }
+      },
+      {
+        "question": {
+          "id": "q11",
+          "question": "What was the market value of Marlow Engineering in USD on 2026-06-30?",
+          "kind": "usd",
+          "expected": 126379.52,
+          "aliases": [],
+          "note": "GB1 prices are in pence; divided by 100."
+        },
+        "passed": false,
+        "detail": "expected 126,379.52 in the rows",
+        "result": {
+          "question": "What was the market value of Marlow Engineering in USD on 2026-06-30?",
+          "status": "answered",
+          "answer": "The market value of Marlow Engineering on 2026-06-30 was 12,637,951.99 USD (7247.0 units at a close of 1434.0 GBP, converted at 1.2161 USD per GBP).",
+          "explanation": "Units held were calculated as all BUY units minus SELL units up to 2026-06-30, then multiplied by the latest close price on or before that date (2026-06-30) and the GBP-to-USD rate from 2026-06-30, assuming the close price is in GBP as recorded for the security.",
+          "sql": "WITH sec AS (SELECT security_id, currency FROM securities WHERE name ILIKE '%Marlow Engineering%'), u AS (SELECT SUM(CASE WHEN t.type='BUY' THEN t.units WHEN t.type='SELL' THEN -t.units ELSE 0 END) AS units FROM transactions t JOIN sec s ON t.security_id=s.security_id WHERE CAST(t.date AS DATE) <= DATE '2026-06-30'), p AS (SELECT p.close, CAST(p.date AS DATE) AS price_date FROM prices p JOIN sec s ON p.security_id=s.security_id WHERE CAST(p.date AS DATE) <= DATE '2026-06-30' ORDER BY CAST(p.date AS DATE) DESC LIMIT 1), fx AS (SELECT f.rate_to_usd, CAST(f.date AS DATE) AS fx_date FROM fx_rates f JOIN sec s ON f.currency=s.currency WHERE CAST(f.date AS DATE) <= DATE '2026-06-30' ORDER BY CAST(f.date AS DATE) DESC LIMIT 1) SELECT (SELECT currency FROM sec) AS security_currency, u.units AS units_held, p.price_date, p.close AS close_price_local, fx.fx_date, fx.rate_to_usd, ROUND(u.units * p.close * fx.rate_to_usd, 2) AS market_value_usd FROM u, p, fx",
+          "columns": [
+            "security_currency",
+            "units_held",
+            "price_date",
+            "close_price_local",
+            "fx_date",
+            "rate_to_usd",
+            "market_value_usd"
+          ],
+          "rows": [
+            [
+              "GBP",
+              7247.0,
+              "2026-06-30",
+              1434.0,
+              "2026-06-30",
+              1.2161,
+              12637951.99
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 15054,
+          "input_tokens": 2582,
+          "output_tokens": 1135,
+          "cost_usd": 0.025949
+        }
+      },
+      {
+        "question": {
+          "id": "q12",
+          "question": "What was the largest single holding by market value on 2026-09-30?",
+          "kind": "label",
+          "expected": "Marlow Engineering plc",
+          "aliases": [
+            "GB1",
+            "Marlow Engineering"
+          ],
+          "note": "ACC-4 GB1 106,796.42 USD"
+        },
+        "passed": true,
+        "detail": "expected Marlow Engineering plc",
+        "result": {
+          "question": "What was the largest single holding by market value on 2026-09-30?",
+          "status": "answered",
+          "answer": "The largest holding on 2026-09-30 was Marlow Engineering plc (GB1), an equity in GBP. It was valued at 10,679,641.56 USD, or 95.31% of total securities value, from 7247.0 units held in ACC-4. Caution: the price of 1279.0 was treated as pounds, but UK shares are often quoted in pence, so this value and its share may be heavily overstated.",
+          "explanation": "Net units from BUY and SELL transactions up to 2026-09-30 were multiplied by the latest close on or before that date (1279.0 GBP on 2026-09-30) and the latest GBP-to-USD rate (1.1522), then ranked against other securities; cash and any security without a price or FX rate were excluded, and no pence-to-pounds conversion was applied.",
+          "sql": "WITH pos AS (SELECT account_id, security_id, SUM(CASE WHEN type='BUY' THEN CAST(units AS DOUBLE) ELSE -CAST(units AS DOUBLE) END) AS units FROM transactions WHERE type IN ('BUY','SELL') AND CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY account_id, security_id HAVING SUM(CASE WHEN type='BUY' THEN CAST(units AS DOUBLE) ELSE -CAST(units AS DOUBLE) END) > 1e-9), px AS (SELECT security_id, CAST(close AS DOUBLE) AS close, CAST(date AS DATE) AS price_date FROM prices WHERE CAST(date AS DATE) <= DATE '2026-09-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY security_id ORDER BY CAST(date AS DATE) DESC) = 1), fx AS (SELECT currency, CAST(rate_to_usd AS DOUBLE) AS rate, CAST(date AS DATE) AS fx_date FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-09-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY currency ORDER BY CAST(date AS DATE) DESC) = 1), agg AS (SELECT p.security_id, s.name, s.asset_class, s.currency, SUM(p.units) AS total_units, STRING_AGG(p.account_id || ': ' || CAST(ROUND(p.units,4) AS VARCHAR), ', ' ORDER BY p.account_id) AS units_by_account FROM pos p JOIN securities s ON s.security_id = p.security_id GROUP BY p.security_id, s.name, s.asset_class, s.currency), mv AS (SELECT a.*, px.close AS price_local, px.price_date, fx.rate AS fx_rate_to_usd, a.total_units * px.close * fx.rate AS mv_usd FROM agg a JOIN px ON px.security_id = a.security_id JOIN fx ON fx.currency = a.currency) SELECT security_id, name, asset_class, currency, ROUND(total_units,4) AS total_units, units_by_account, price_date, price_local, fx_rate_to_usd, ROUND(mv_usd,2) AS market_value_usd, ROUND(100 * mv_usd / SUM(mv_usd) OVER (), 2) AS share_of_securities_value_pct FROM mv ORDER BY mv_usd DESC LIMIT 1",
+          "columns": [
+            "security_id",
+            "name",
+            "asset_class",
+            "currency",
+            "total_units",
+            "units_by_account",
+            "price_date",
+            "price_local",
+            "fx_rate_to_usd",
+            "market_value_usd",
+            "share_of_securities_value_pct"
+          ],
+          "rows": [
+            [
+              "GB1",
+              "Marlow Engineering plc",
+              "equity",
+              "GBP",
+              7247.0,
+              "ACC-4: 7247.0",
+              "2026-09-30",
+              1279.0,
+              1.1522,
+              10679641.56,
+              95.31
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 17951,
+          "input_tokens": 3027,
+          "output_tokens": 1923,
+          "cost_usd": 0.043489
+        }
+      },
+      {
+        "question": {
+          "id": "q13",
+          "question": "What share of the total portfolio was in bonds on 2026-09-30?",
+          "kind": "percent",
+          "expected": 0.096988,
+          "aliases": [],
+          "note": "Cash included in the total."
+        },
+        "passed": false,
+        "detail": "expected 9.6988% in the rows",
+        "result": {
+          "question": "What share of the total portfolio was in bonds on 2026-09-30?",
+          "status": "answered",
+          "answer": "On 2026-09-30, bonds made up 0.85% of the total portfolio: 98,094.79 USD in bonds out of a total of 11,584,256.67 USD. The total includes 11,106,569.0 USD in equities and 379,592.88 USD in cash. Counting only securities and leaving out cash, the bond share was 0.88%.",
+          "explanation": "Holdings were built from all BUY/SELL transactions up to 2026-09-30, valued at each security's latest closing price on or before that date, and converted to USD at the latest FX rate (a rate of 1 was assumed where no FX rate was found); cash balances came from deposits, withdrawals, trades, dividends, interest and fees, and the bond value was divided by the total including cash (or by securities only for the 0.88% figure).",
+          "sql": "WITH pos AS (SELECT security_id, SUM(CASE WHEN type='BUY' THEN units ELSE -units END) AS units FROM transactions WHERE type IN ('BUY','SELL') AND CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY security_id), px AS (SELECT security_id, arg_max(close, CAST(date AS DATE)) AS close FROM prices WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY security_id), fx AS (SELECT currency, arg_max(rate_to_usd, CAST(date AS DATE)) AS rate FROM fx_rates WHERE CAST(date AS DATE) <= DATE '2026-09-30' GROUP BY currency), sec_val AS (SELECT SUM(CASE WHEN s.asset_class='bond' THEN p.units*px.close*COALESCE(fx.rate,1) ELSE 0 END) AS bond_value, SUM(CASE WHEN s.asset_class='equity' THEN p.units*px.close*COALESCE(fx.rate,1) ELSE 0 END) AS equity_value FROM pos p JOIN securities s ON s.security_id=p.security_id JOIN px ON px.security_id=p.security_id LEFT JOIN fx ON fx.currency=s.currency), cash_bal AS (SELECT t.account_id, SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount WHEN t.type IN ('WITHDRAWAL','BUY','FEE') THEN -t.amount ELSE 0 END) AS bal FROM transactions t WHERE CAST(t.date AS DATE) <= DATE '2026-09-30' GROUP BY t.account_id), cash_val AS (SELECT SUM(c.bal*COALESCE(fx.rate,1)) AS cash_value FROM cash_bal c JOIN accounts a ON a.account_id=c.account_id LEFT JOIN fx ON fx.currency=a.currency) SELECT DATE '2026-09-30' AS as_of_date, ROUND(s.bond_value,2) AS bond_value_usd, ROUND(s.equity_value,2) AS equity_value_usd, ROUND(c.cash_value,2) AS cash_value_usd, ROUND(s.bond_value+s.equity_value+c.cash_value,2) AS total_portfolio_value_usd, ROUND(100*s.bond_value/(s.bond_value+s.equity_value+c.cash_value),2) AS bond_share_of_total_incl_cash_pct, ROUND(100*s.bond_value/(s.bond_value+s.equity_value),2) AS bond_share_of_securities_excl_cash_pct FROM sec_val s CROSS JOIN cash_val c",
+          "columns": [
+            "as_of_date",
+            "bond_value_usd",
+            "equity_value_usd",
+            "cash_value_usd",
+            "total_portfolio_value_usd",
+            "bond_share_of_total_incl_cash_pct",
+            "bond_share_of_securities_excl_cash_pct"
+          ],
+          "rows": [
+            [
+              "2026-09-30",
+              98094.79,
+              11106569.0,
+              379592.88,
+              11584256.67,
+              0.85,
+              0.88
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 18207,
+          "input_tokens": 3092,
+          "output_tokens": 1987,
+          "cost_usd": 0.045029
+        }
+      },
+      {
+        "question": {
+          "id": "q14",
+          "question": "What was the whole portfolio's return in Q3 2026, excluding deposits and withdrawals?",
+          "kind": "percent",
+          "expected": -0.040517,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": false,
+        "detail": "expected -4.0517% in the rows",
+        "result": {
+          "question": "What was the whole portfolio's return in Q3 2026, excluding deposits and withdrawals?",
+          "status": "answered",
+          "answer": "The whole portfolio returned -14.69% in Q3 2026 after excluding deposits and withdrawals. Its value went from 13,404,379.12 USD on 2026-06-30 to 11,584,256.67 USD on 2026-09-30, with net external flows of 156,755.44 USD, for an investment loss of -1,976,877.89 USD.",
+          "explanation": "This is a Modified Dietz return: start and end values combine securities at the latest available prices and cash balances, all converted to USD at the latest FX rates on or before each date, and the investment gain is divided by the start value plus deposits and withdrawals weighted by how long they were held in the quarter (48,779.77 USD).",
+          "sql": "WITH dates AS (SELECT 'start' AS pt, DATE '2026-06-30' AS d UNION ALL SELECT 'end', DATE '2026-09-30'), px AS (SELECT dt.pt, pr.security_id, arg_max(pr.close, CAST(pr.date AS DATE)) AS close FROM dates dt JOIN prices pr ON CAST(pr.date AS DATE) <= dt.d GROUP BY dt.pt, pr.security_id), fx AS (SELECT dt.pt, f.currency, arg_max(f.rate_to_usd, CAST(f.date AS DATE)) AS rate FROM dates dt JOIN fx_rates f ON CAST(f.date AS DATE) <= dt.d GROUP BY dt.pt, f.currency), pos AS (SELECT dt.pt, t.security_id, SUM(CASE WHEN t.type='BUY' THEN t.units ELSE -t.units END) AS units FROM dates dt JOIN transactions t ON CAST(t.date AS DATE) <= dt.d AND t.type IN ('BUY','SELL') GROUP BY dt.pt, t.security_id), sec_val AS (SELECT p.pt, SUM(p.units * px.close * fx.rate) AS v FROM pos p JOIN securities s ON s.security_id = p.security_id JOIN px ON px.pt = p.pt AND px.security_id = p.security_id JOIN fx ON fx.pt = p.pt AND fx.currency = s.currency GROUP BY p.pt), cash AS (SELECT dt.pt, a.account_id, a.currency, SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount ELSE -t.amount END) AS bal FROM dates dt JOIN transactions t ON CAST(t.date AS DATE) <= dt.d JOIN accounts a ON a.account_id = t.account_id GROUP BY dt.pt, a.account_id, a.currency), cash_val AS (SELECT c.pt, SUM(c.bal * fx.rate) AS v FROM cash c JOIN fx ON fx.pt = c.pt AND fx.currency = c.currency GROUP BY c.pt), vals AS (SELECT dt.pt, COALESCE(s.v,0) + COALESCE(c.v,0) AS total FROM dates dt LEFT JOIN sec_val s ON s.pt = dt.pt LEFT JOIN cash_val c ON c.pt = dt.pt), flows AS (SELECT CASE WHEN t.type='DEPOSIT' THEN 1 ELSE -1 END * t.amount * f.rate_to_usd AS f_usd, (92.0 - (CAST(t.date AS DATE) - DATE '2026-06-30')) / 92.0 AS w FROM transactions t JOIN accounts a ON a.account_id = t.account_id JOIN fx_rates f ON f.currency = a.currency AND CAST(f.date AS DATE) = CAST(t.date AS DATE) WHERE t.type IN ('DEPOSIT','WITHDRAWAL') AND CAST(t.date AS DATE) BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'), fl AS (SELECT COALESCE(SUM(f_usd),0) AS net_flows, COALESCE(SUM(f_usd*w),0) AS weighted_flows FROM flows) SELECT ROUND(vs.total,2) AS start_value_usd_2026_06_30, ROUND(ve.total,2) AS end_value_usd_2026_09_30, ROUND(fl.net_flows,2) AS net_external_flows_usd, ROUND(fl.weighted_flows,2) AS weighted_flows_usd, ROUND(ve.total - vs.total - fl.net_flows,2) AS investment_gain_usd, ROUND((ve.total - vs.total - fl.net_flows) / (vs.total + fl.weighted_flows) * 100,2) AS q3_2026_modified_dietz_return_pct FROM vals vs, vals ve, fl WHERE vs.pt='start' AND ve.pt='end'",
+          "columns": [
+            "start_value_usd_2026_06_30",
+            "end_value_usd_2026_09_30",
+            "net_external_flows_usd",
+            "weighted_flows_usd",
+            "investment_gain_usd",
+            "q3_2026_modified_dietz_return_pct"
+          ],
+          "rows": [
+            [
+              13404379.12,
+              11584256.67,
+              156755.44,
+              48779.77,
+              -1976877.89,
+              -14.69
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 30811,
+          "input_tokens": 3567,
+          "output_tokens": 2756,
+          "cost_usd": 0.062309
+        }
+      },
+      {
+        "question": {
+          "id": "q15",
+          "question": "What was the return of account ACC-1 in Q3 2026?",
+          "kind": "percent",
+          "expected": -0.031977,
+          "aliases": [],
+          "note": "Modified Dietz; ACC-1 had a 103,000 USD deposit on 2026-09-24."
+        },
+        "passed": true,
+        "detail": "expected -3.1977% in the rows",
+        "result": {
+          "question": "What was the return of account ACC-1 in Q3 2026?",
+          "status": "answered",
+          "answer": "Account ACC-1 returned -3.2% in Q3 2026 (2026-07-01 to 2026-09-30), which is a loss of -7,121.36 USD. The account's value went from 215,982.02 USD to 311,860.66 USD, but that rise includes 103,000.0 USD of net external flows (1 flow).",
+          "explanation": "This is a Modified Dietz return in USD: the gain (end value minus start value minus net deposits and withdrawals) is divided by the start value plus time-weighted flows (6,717.39 USD), with holdings valued at the latest available prices and FX rates on or before each date.",
+          "sql": "WITH params AS (SELECT DATE '2026-06-30' AS s, DATE '2026-09-30' AS e), pts AS (SELECT 'start' AS k, s AS d FROM params UNION ALL SELECT 'end', e FROM params), acct AS (SELECT currency FROM accounts WHERE account_id = 'ACC-1'), units AS (SELECT p.k, p.d, t.security_id, SUM(CASE WHEN t.type = 'BUY' THEN t.units WHEN t.type = 'SELL' THEN -t.units ELSE 0 END) AS u FROM pts p JOIN transactions t ON t.account_id = 'ACC-1' AND t.date <= p.d AND t.type IN ('BUY','SELL') GROUP BY p.k, p.d, t.security_id), sec_val AS (SELECT u.k, SUM(u.u * (SELECT arg_max(pr.close, pr.date) FROM prices pr WHERE pr.security_id = u.security_id AND pr.date <= u.d) * (SELECT arg_max(f.rate_to_usd, f.date) FROM fx_rates f WHERE f.currency = sc.currency AND f.date <= u.d)) AS v FROM units u JOIN securities sc ON sc.security_id = u.security_id GROUP BY u.k), cash_local AS (SELECT p.k, p.d, SUM(CASE WHEN t.type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN t.amount ELSE -t.amount END) AS c FROM pts p JOIN transactions t ON t.account_id = 'ACC-1' AND t.date <= p.d GROUP BY p.k, p.d), cash_val AS (SELECT cl.k, cl.c * (SELECT arg_max(f.rate_to_usd, f.date) FROM fx_rates f WHERE f.currency = (SELECT currency FROM acct) AND f.date <= cl.d) AS v FROM cash_local cl), vals AS (SELECT p.k, COALESCE(sv.v, 0) AS sec_usd, COALESCE(cv.v, 0) AS cash_usd, COALESCE(sv.v, 0) + COALESCE(cv.v, 0) AS total_usd FROM pts p LEFT JOIN sec_val sv ON sv.k = p.k LEFT JOIN cash_val cv ON cv.k = p.k), flows AS (SELECT t.date, (CASE WHEN t.type = 'DEPOSIT' THEN t.amount ELSE -t.amount END) * (SELECT arg_max(f.rate_to_usd, f.date) FROM fx_rates f WHERE f.currency = t.currency AND f.date <= t.date) AS f_usd, CAST((pa.e - pa.s) - (t.date - pa.s) AS DOUBLE) / (pa.e - pa.s) AS w FROM transactions t CROSS JOIN params pa WHERE t.account_id = 'ACC-1' AND t.type IN ('DEPOSIT','WITHDRAWAL') AND t.date > pa.s AND t.date <= pa.e), agg AS (SELECT COALESCE(SUM(f_usd), 0) AS net_flows, COALESCE(SUM(w * f_usd), 0) AS weighted_flows, COUNT(*) AS n_flows FROM flows) SELECT 'ACC-1' AS account_id, DATE '2026-07-01' AS period_start, DATE '2026-09-30' AS period_end, ROUND(vs.total_usd, 2) AS start_value_usd, ROUND(ve.total_usd, 2) AS end_value_usd, ROUND(a.net_flows, 2) AS net_external_flows_usd, ROUND(a.weighted_flows, 2) AS weighted_flows_usd, a.n_flows AS num_flows, ROUND(ve.total_usd - vs.total_usd - a.net_flows, 2) AS gain_usd, ROUND(100 * (ve.total_usd - vs.total_usd - a.net_flows) / (vs.total_usd + a.weighted_flows), 2) AS modified_dietz_return_pct FROM vals vs, vals ve, agg a WHERE vs.k = 'start' AND ve.k = 'end'",
+          "columns": [
+            "account_id",
+            "period_start",
+            "period_end",
+            "start_value_usd",
+            "end_value_usd",
+            "net_external_flows_usd",
+            "weighted_flows_usd",
+            "num_flows",
+            "gain_usd",
+            "modified_dietz_return_pct"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "2026-07-01",
+              "2026-09-30",
+              215982.02,
+              311860.66,
+              103000.0,
+              6717.39,
+              1,
+              -7121.36,
+              -3.2
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 27320,
+          "input_tokens": 3596,
+          "output_tokens": 3007,
+          "cost_usd": 0.067445
+        }
+      },
+      {
+        "question": {
+          "id": "q16",
+          "question": "What was the whole portfolio's return in Q2 2026?",
+          "kind": "percent",
+          "expected": 0.02798,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": false,
+        "detail": "expected 2.7980% in the rows",
+        "result": {
+          "question": "What was the whole portfolio's return in Q2 2026?",
+          "status": "answered",
+          "answer": "The portfolio's Q2 2026 return was 1443.38% (Modified Dietz). Its value went from 868,506.09 USD on 2026-03-31 to 13,404,379.12 USD on 2026-06-30, an investment gain of 12,535,873.02 USD, with 0.0 USD in net external flows. A return this large in one quarter is unusual and may point to a data problem, such as a bad price, a missing FX rate or a units error, so the underlying holdings are worth checking before relying on it.",
+          "explanation": "This is a Modified Dietz calculation: holdings (latest price on or before each date, converted at the latest available FX rate) plus account cash balances were valued in USD at both dates, and the gain was divided by the start value plus time-weighted deposits and withdrawals, of which there were none (0.0 USD) this quarter.",
+          "sql": "WITH params AS (SELECT DATE '2026-03-31' AS s, DATE '2026-06-30' AS e, date_diff('day', DATE '2026-03-31', DATE '2026-06-30') AS D), vd AS (SELECT 'start' AS k, s AS d FROM params UNION ALL SELECT 'end' AS k, e AS d FROM params), signed AS (SELECT t.*, CASE WHEN type='BUY' THEN units WHEN type='SELL' THEN -units ELSE 0 END AS su, CASE WHEN type IN ('DEPOSIT','SELL','DIVIDEND','INTEREST') THEN amount ELSE -amount END AS cash FROM transactions t), hold AS (SELECT vd.k, vd.d, s.security_id, SUM(s.su) AS units FROM vd JOIN signed s ON s.date <= vd.d WHERE s.type IN ('BUY','SELL') GROUP BY vd.k, vd.d, s.security_id HAVING SUM(s.su) <> 0), hold_px AS (SELECT h.k, h.d, h.security_id, h.units, p.close, sc.currency FROM hold h ASOF JOIN prices p ON h.security_id = p.security_id AND h.d >= p.date JOIN securities sc ON sc.security_id = h.security_id), hold_val AS (SELECT hp.k, SUM(hp.units * hp.close * f.rate_to_usd) AS v FROM hold_px hp ASOF JOIN fx_rates f ON hp.currency = f.currency AND hp.d >= f.date GROUP BY hp.k), cash_acc AS (SELECT vd.k, vd.d, a.currency, SUM(s.cash) AS bal FROM vd JOIN signed s ON s.date <= vd.d JOIN accounts a ON a.account_id = s.account_id GROUP BY vd.k, vd.d, a.account_id, a.currency), cash_val AS (SELECT c.k, SUM(c.bal * f.rate_to_usd) AS v FROM cash_acc c ASOF JOIN fx_rates f ON c.currency = f.currency AND c.d >= f.date GROUP BY c.k), vals AS (SELECT vd.k, COALESCE(h.v,0) AS holdings_usd, COALESCE(c.v,0) AS cash_usd, COALESCE(h.v,0)+COALESCE(c.v,0) AS total_usd FROM vd LEFT JOIN hold_val h ON h.k = vd.k LEFT JOIN cash_val c ON c.k = vd.k), flows_raw AS (SELECT t.date, CASE WHEN t.type='DEPOSIT' THEN t.amount ELSE -t.amount END AS amt, a.currency FROM transactions t JOIN accounts a ON a.account_id = t.account_id, params WHERE t.type IN ('DEPOSIT','WITHDRAWAL') AND t.date > params.s AND t.date <= params.e), flows AS (SELECT SUM(fr.amt * f.rate_to_usd) AS net_flow_usd, SUM(fr.amt * f.rate_to_usd * (p.D - date_diff('day', p.s, fr.date)) / p.D) AS weighted_flow_usd FROM flows_raw fr ASOF JOIN fx_rates f ON fr.currency = f.currency AND fr.date >= f.date, params p) SELECT ROUND(vs.total_usd, 2) AS start_value_usd_2026_03_31, ROUND(ve.total_usd, 2) AS end_value_usd_2026_06_30, ROUND(COALESCE(fl.net_flow_usd,0), 2) AS net_external_flows_usd, ROUND(COALESCE(fl.weighted_flow_usd,0), 2) AS weighted_flows_usd, ROUND(ve.total_usd - vs.total_usd - COALESCE(fl.net_flow_usd,0), 2) AS investment_gain_usd, ROUND(100 * (ve.total_usd - vs.total_usd - COALESCE(fl.net_flow_usd,0)) / (vs.total_usd + COALESCE(fl.weighted_flow_usd,0)), 2) AS q2_2026_modified_dietz_return_pct FROM vals vs JOIN vals ve ON vs.k = 'start' AND ve.k = 'end' CROSS JOIN flows fl",
+          "columns": [
+            "start_value_usd_2026_03_31",
+            "end_value_usd_2026_06_30",
+            "net_external_flows_usd",
+            "weighted_flows_usd",
+            "investment_gain_usd",
+            "q2_2026_modified_dietz_return_pct"
+          ],
+          "rows": [
+            [
+              868506.09,
+              13404379.12,
+              0.0,
+              0.0,
+              12535873.02,
+              1443.38
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 31253,
+          "input_tokens": 3610,
+          "output_tokens": 3233,
+          "cost_usd": 0.072021
+        }
+      },
+      {
+        "question": {
+          "id": "q17",
+          "question": "How much was received in dividends in 2026, in USD?",
+          "kind": "usd",
+          "expected": 12765.7,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 12,765.70 in the rows",
+        "result": {
+          "question": "How much was received in dividends in 2026, in USD?",
+          "status": "answered",
+          "answer": "12765.7 USD was received in dividends in 2026, across 54 dividend payments between 2026-01-30 and 2026-11-30.",
+          "explanation": "This is the sum of all DIVIDEND transactions dated in 2026, with each one converted to USD using that day's FX rate and the total rounded to 2 decimals; all 54 payments had an FX rate, so none were left out (dividends_missing_fx_rate is 0).",
+          "sql": "WITH d AS (SELECT t.txn_id, CAST(t.date AS DATE) AS dt, t.currency, t.amount, f.rate_to_usd, t.amount * f.rate_to_usd AS amount_usd FROM transactions t LEFT JOIN fx_rates f ON f.currency = t.currency AND CAST(f.date AS DATE) = CAST(t.date AS DATE) WHERE t.type = 'DIVIDEND' AND CAST(t.date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-12-31') SELECT COUNT(*) AS dividend_count, MIN(dt) AS first_dividend_date, MAX(dt) AS last_dividend_date, ROUND(SUM(amount_usd), 2) AS total_dividends_usd, SUM(CASE WHEN rate_to_usd IS NULL THEN 1 ELSE 0 END) AS dividends_missing_fx_rate FROM d",
+          "columns": [
+            "dividend_count",
+            "first_dividend_date",
+            "last_dividend_date",
+            "total_dividends_usd",
+            "dividends_missing_fx_rate"
+          ],
+          "rows": [
+            [
+              54,
+              "2026-01-30",
+              "2026-11-30",
+              12765.7,
+              0
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 7782,
+          "input_tokens": 2362,
+          "output_tokens": 646,
+          "cost_usd": 0.015289
+        }
+      },
+      {
+        "question": {
+          "id": "q18",
+          "question": "How much interest was earned in 2026, in USD?",
+          "kind": "usd",
+          "expected": 9470.77,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 9,470.77 in the rows",
+        "result": {
+          "question": "How much interest was earned in 2026, in USD?",
+          "status": "answered",
+          "answer": "Interest earned in 2026 so far is 9,470.77 USD, from 44 interest payments between 2026-01-30 and 2026-11-30. This is a year-to-date figure, not a full-year total.",
+          "explanation": "All INTEREST transactions dated 2026-01-01 through 2026-11-30 (data runs only through 2026-11-30, so December is not included) were summed, with non-USD amounts converted at the most recent FX rate on or before each payment date.",
+          "sql": "WITH t AS (SELECT txn_id, CAST(date AS DATE) AS d, account_id, currency, CAST(amount AS DOUBLE) AS amount FROM transactions WHERE type = 'INTEREST' AND CAST(date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-11-30'), fx AS (SELECT currency, CAST(date AS DATE) AS d, CAST(rate_to_usd AS DOUBLE) AS rate FROM fx_rates), j AS (SELECT t.*, CASE WHEN t.currency = 'USD' THEN 1.0 ELSE fx.rate END AS rate FROM t ASOF LEFT JOIN fx ON t.currency = fx.currency AND t.d >= fx.d) SELECT ROUND(SUM(amount * rate), 2) AS interest_earned_usd_2026_ytd, COUNT(*) AS interest_payments, MIN(d) AS first_payment_date, MAX(d) AS last_payment_date, DATE '2026-11-30' AS data_through FROM j",
+          "columns": [
+            "interest_earned_usd_2026_ytd",
+            "interest_payments",
+            "first_payment_date",
+            "last_payment_date",
+            "data_through"
+          ],
+          "rows": [
+            [
+              9470.77,
+              44,
+              "2026-01-30",
+              "2026-11-30",
+              "2026-11-30"
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 11878,
+          "input_tokens": 2402,
+          "output_tokens": 879,
+          "cost_usd": 0.020109
+        }
+      },
+      {
+        "question": {
+          "id": "q19",
+          "question": "What were net deposits (deposits minus withdrawals) in 2026, in USD?",
+          "kind": "usd",
+          "expected": 986944.94,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 986,944.94 in the rows",
+        "result": {
+          "question": "What were net deposits (deposits minus withdrawals) in 2026, in USD?",
+          "status": "answered",
+          "answer": "Net deposits in 2026 were 986,944.94 USD: 1,009,044.94 USD deposited across 7 deposits, minus 22,100.0 USD withdrawn in 1 withdrawal.",
+          "explanation": "All 2026 deposit and withdrawal transactions were converted to USD using the same-day FX rate (USD amounts at 1.0), and withdrawals were then subtracted from deposits; no flows were missing an FX rate (flows_missing_fx = 0), so nothing was excluded.",
+          "sql": "WITH flows AS (SELECT t.account_id, t.type, t.amount * COALESCE(f.rate_to_usd, CASE WHEN t.currency = 'USD' THEN 1.0 END) AS amount_usd FROM transactions t LEFT JOIN fx_rates f ON f.currency = t.currency AND f.date = t.date WHERE t.type IN ('DEPOSIT','WITHDRAWAL') AND t.date >= DATE '2026-01-01' AND t.date <= DATE '2026-12-31') SELECT ROUND(SUM(CASE WHEN type = 'DEPOSIT' THEN amount_usd ELSE 0 END), 2) AS total_deposits_usd, ROUND(SUM(CASE WHEN type = 'WITHDRAWAL' THEN amount_usd ELSE 0 END), 2) AS total_withdrawals_usd, ROUND(SUM(CASE WHEN type = 'DEPOSIT' THEN amount_usd ELSE -amount_usd END), 2) AS net_deposits_usd, COUNT(*) FILTER (WHERE type = 'DEPOSIT') AS deposit_count, COUNT(*) FILTER (WHERE type = 'WITHDRAWAL') AS withdrawal_count, COUNT(*) FILTER (WHERE amount_usd IS NULL) AS flows_missing_fx FROM flows",
+          "columns": [
+            "total_deposits_usd",
+            "total_withdrawals_usd",
+            "net_deposits_usd",
+            "deposit_count",
+            "withdrawal_count",
+            "flows_missing_fx"
+          ],
+          "rows": [
+            [
+              1009044.94,
+              22100.0,
+              986944.94,
+              7,
+              1,
+              0
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 8601,
+          "input_tokens": 2543,
+          "output_tokens": 862,
+          "cost_usd": 0.020333
+        }
+      },
+      {
+        "question": {
+          "id": "q20",
+          "question": "Which account paid the most in fees in 2026?",
+          "kind": "label",
+          "expected": "ACC-2",
+          "aliases": [],
+          "note": "Compared in USD."
+        },
+        "passed": true,
+        "detail": "expected ACC-2",
+        "result": {
+          "question": "Which account paid the most in fees in 2026?",
+          "status": "answered",
+          "answer": "ACC-2 (Mei Lin's retirement account) paid the most in fees in 2026: 371.25 USD across 3 fee transactions. Next was ACC-1 (Mei Lin's taxable brokerage) at 363.23 USD.",
+          "explanation": "All 2026 FEE transactions were summed per account and converted to USD using same-day FX rates (USD fees taken at 1.0), then accounts were ranked by USD total; any non-USD fee without a matching same-day rate would be left out of the USD total.",
+          "sql": "WITH fees AS (SELECT t.account_id, t.currency, t.amount, t.amount * COALESCE(f.rate_to_usd, CASE WHEN t.currency = 'USD' THEN 1.0 END) AS amount_usd FROM transactions t LEFT JOIN fx_rates f ON f.currency = t.currency AND f.date = t.date WHERE t.type = 'FEE' AND t.date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31'), agg AS (SELECT a.account_id, a.owner, a.account_type, a.currency AS account_currency, COUNT(fe.amount) AS fee_count, ROUND(COALESCE(SUM(fe.amount), 0), 2) AS total_fees_local, ROUND(COALESCE(SUM(fe.amount_usd), 0), 2) AS total_fees_usd FROM accounts a LEFT JOIN fees fe ON fe.account_id = a.account_id GROUP BY a.account_id, a.owner, a.account_type, a.currency) SELECT RANK() OVER (ORDER BY total_fees_usd DESC) AS fee_rank, account_id, owner, account_type, account_currency, fee_count, total_fees_local, total_fees_usd FROM agg ORDER BY total_fees_usd DESC",
+          "columns": [
+            "fee_rank",
+            "account_id",
+            "owner",
+            "account_type",
+            "account_currency",
+            "fee_count",
+            "total_fees_local",
+            "total_fees_usd"
+          ],
+          "rows": [
+            [
+              1,
+              "ACC-2",
+              "Mei Lin",
+              "retirement",
+              "USD",
+              3,
+              371.25,
+              371.25
+            ],
+            [
+              2,
+              "ACC-1",
+              "Mei Lin",
+              "taxable brokerage",
+              "USD",
+              3,
+              363.23,
+              363.23
+            ],
+            [
+              3,
+              "ACC-3",
+              "Tomas Novak",
+              "brokerage",
+              "EUR",
+              4,
+              341.97,
+              334.71
+            ],
+            [
+              4,
+              "ACC-4",
+              "Tomas Novak",
+              "ISA",
+              "GBP",
+              3,
+              263.07,
+              317.54
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 14624,
+          "input_tokens": 2838,
+          "output_tokens": 1070,
+          "cost_usd": 0.025673
+        }
+      },
+      {
+        "question": {
+          "id": "q21",
+          "question": "What was the realized gain on the Foxglove Software sale in October 2026?",
+          "kind": "usd",
+          "expected": 6697.42,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 6,697.42 in the rows",
+        "result": {
+          "question": "What was the realized gain on the Foxglove Software sale in October 2026?",
+          "status": "answered",
+          "answer": "The Foxglove Software sale on 2026-10-06 (127.0 units from ACC-1) produced a realized gain of 6,697.42 USD: sale proceeds of 36,964.62 USD less a cost of units sold of 30,267.2 USD.",
+          "explanation": "The gain was calculated with the average-cost method: each BUY and SELL for Foxglove Software was replayed in date order, the 127.0 units sold were costed at the average cost of 238.3244 USD per unit across the 376.0 units held before the sale, and that cost was subtracted from the sale proceeds (no currency conversion was needed, since the trade was in USD).",
+          "sql": "WITH RECURSIVE sec AS (SELECT security_id, name FROM securities WHERE name ILIKE '%Foxglove Software%'), t AS (SELECT ROW_NUMBER() OVER (PARTITION BY account_id, security_id ORDER BY CAST(date AS DATE), txn_id) AS rn, txn_id, CAST(date AS DATE) AS d, account_id, security_id, type, CAST(units AS DOUBLE) AS u, CAST(amount AS DOUBLE) AS a, currency FROM transactions WHERE type IN ('BUY','SELL') AND security_id IN (SELECT security_id FROM sec)), r AS (SELECT rn, txn_id, d, account_id, security_id, type, u, a, currency, CASE WHEN type='BUY' THEN u ELSE -u END AS units_after, CASE WHEN type='BUY' THEN a ELSE 0 END AS cost_after, CAST(NULL AS DOUBLE) AS cost_of_sold, CAST(0 AS DOUBLE) AS units_before, CAST(0 AS DOUBLE) AS cost_before FROM t WHERE rn=1 UNION ALL SELECT t.rn, t.txn_id, t.d, t.account_id, t.security_id, t.type, t.u, t.a, t.currency, CASE WHEN t.type='BUY' THEN r.units_after+t.u ELSE r.units_after-t.u END, CASE WHEN t.type='BUY' THEN r.cost_after+t.a ELSE r.cost_after - r.cost_after*t.u/NULLIF(r.units_after,0) END, CASE WHEN t.type='SELL' THEN r.cost_after*t.u/NULLIF(r.units_after,0) END, r.units_after, r.cost_after FROM r JOIN t ON t.account_id=r.account_id AND t.security_id=r.security_id AND t.rn=r.rn+1) SELECT r.txn_id, r.d AS sale_date, r.account_id, s.name AS security_name, r.currency, r.units_before AS units_held_before_sale, r.u AS units_sold, ROUND(r.cost_before/NULLIF(r.units_before,0),4) AS avg_cost_per_unit, ROUND(r.a,2) AS sale_proceeds, ROUND(r.cost_of_sold,2) AS cost_of_units_sold, ROUND(r.a - r.cost_of_sold,2) AS realized_gain, ROUND((r.a - r.cost_of_sold)*fx.rate_to_usd,2) AS realized_gain_usd_at_sale_date_fx FROM r JOIN sec s ON s.security_id=r.security_id LEFT JOIN fx_rates fx ON fx.currency=r.currency AND CAST(fx.date AS DATE)=r.d WHERE r.type='SELL' AND r.d BETWEEN DATE '2026-10-01' AND DATE '2026-10-31' ORDER BY r.d, r.txn_id",
+          "columns": [
+            "txn_id",
+            "sale_date",
+            "account_id",
+            "security_name",
+            "currency",
+            "units_held_before_sale",
+            "units_sold",
+            "avg_cost_per_unit",
+            "sale_proceeds",
+            "cost_of_units_sold",
+            "realized_gain",
+            "realized_gain_usd_at_sale_date_fx"
+          ],
+          "rows": [
+            [
+              "T0126",
+              "2026-10-06",
+              "ACC-1",
+              "Foxglove Software",
+              "USD",
+              376.0,
+              127.0,
+              238.3244,
+              36964.62,
+              30267.2,
+              6697.42,
+              6697.42
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 21613,
+          "input_tokens": 3197,
+          "output_tokens": 2437,
+          "cost_usd": 0.054449
+        }
+      },
+      {
+        "question": {
+          "id": "q22",
+          "question": "What was the unrealized gain on securities still held on 2026-11-30, in USD?",
+          "kind": "usd",
+          "expected": -9800.18,
+          "aliases": [],
+          "note": "Average cost, USD cost at buy-date FX."
+        },
+        "passed": false,
+        "detail": "expected -9,800.18 in the rows",
+        "result": {
+          "question": "What was the unrealized gain on securities still held on 2026-11-30, in USD?",
+          "status": "answered",
+          "answer": "The query reports a total unrealized gain of 10,722,475.21 USD on securities held on 2026-11-30, against a market value of 11,302,301.38 USD and a cost basis of 579,826.16 USD, but this total is probably heavily overstated. Almost all of it comes from Marlow Engineering plc (ACC-4, GB1), at 10,719,341.61 USD. That line uses a price of 1341.0 while its cost basis is only 121,340.61 USD for 7247.0 units, which suggests the price is quoted in pence rather than pounds. The other holdings range from -31,294.31 USD (Gartenhaus AG) to 21,300.0 USD (Foxglove Software in ACC-2). Leaving out currency moves, the total would be 10,729,473.73 USD.",
+          "explanation": "For each position still held, the latest price and FX rate on or before 2026-11-30 give the market value, and the cost basis is the average cost of purchases converted at historical FX (reduced proportionally on sales); the gain is market value minus cost, with no adjustment for the likely pence quote on GB1.",
+          "sql": "WITH RECURSIVE t AS (SELECT tr.account_id, tr.security_id, tr.type, CAST(tr.units AS DOUBLE) AS units, CAST(tr.amount AS DOUBLE) AS amount, CAST(tr.amount AS DOUBLE) * fx.rate_to_usd AS amount_usd, ROW_NUMBER() OVER (PARTITION BY tr.account_id, tr.security_id ORDER BY tr.date, tr.txn_id) AS rn FROM transactions tr JOIN fx_rates fx ON fx.currency = tr.currency AND fx.date = tr.date WHERE tr.type IN ('BUY','SELL') AND tr.date <= DATE '2026-11-30'), r AS (SELECT account_id, security_id, rn, CASE WHEN type='BUY' THEN units ELSE -units END AS units, CASE WHEN type='BUY' THEN amount ELSE CAST(0 AS DOUBLE) END AS cost_local, CASE WHEN type='BUY' THEN amount_usd ELSE CAST(0 AS DOUBLE) END AS cost_usd FROM t WHERE rn = 1 UNION ALL SELECT t.account_id, t.security_id, t.rn, CASE WHEN t.type='BUY' THEN r.units + t.units ELSE r.units - t.units END, CASE WHEN t.type='BUY' THEN r.cost_local + t.amount WHEN r.units > 0 THEN r.cost_local * (r.units - t.units) / r.units ELSE CAST(0 AS DOUBLE) END, CASE WHEN t.type='BUY' THEN r.cost_usd + t.amount_usd WHEN r.units > 0 THEN r.cost_usd * (r.units - t.units) / r.units ELSE CAST(0 AS DOUBLE) END FROM r JOIN t ON t.account_id = r.account_id AND t.security_id = r.security_id AND t.rn = r.rn + 1), pos AS (SELECT * FROM r QUALIFY rn = MAX(rn) OVER (PARTITION BY account_id, security_id)), px AS (SELECT security_id, close FROM prices WHERE date <= DATE '2026-11-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY security_id ORDER BY date DESC) = 1), fxe AS (SELECT currency, rate_to_usd FROM fx_rates WHERE date <= DATE '2026-11-30' QUALIFY ROW_NUMBER() OVER (PARTITION BY currency ORDER BY date DESC) = 1), d AS (SELECT p.account_id, p.security_id, s.name, s.currency, p.units, px.close AS price_2026_11_30, fxe.rate_to_usd AS fx_2026_11_30, p.units * px.close * fxe.rate_to_usd AS market_value_usd, p.cost_usd AS cost_basis_usd_hist_fx, p.cost_local * fxe.rate_to_usd AS cost_basis_usd_end_fx FROM pos p JOIN securities s ON s.security_id = p.security_id JOIN px ON px.security_id = p.security_id JOIN fxe ON fxe.currency = s.currency WHERE p.units > 1e-9) SELECT CASE WHEN GROUPING(account_id) = 1 THEN 'TOTAL' ELSE account_id END AS account_id, security_id, name, CASE WHEN GROUPING(account_id) = 1 THEN NULL ELSE ANY_VALUE(currency) END AS currency, CASE WHEN GROUPING(account_id) = 1 THEN NULL ELSE ROUND(SUM(units), 4) END AS units_held, CASE WHEN GROUPING(account_id) = 1 THEN NULL ELSE ROUND(ANY_VALUE(price_2026_11_30), 4) END AS price_2026_11_30, CASE WHEN GROUPING(account_id) = 1 THEN NULL ELSE ROUND(ANY_VALUE(fx_2026_11_30), 6) END AS fx_2026_11_30, ROUND(SUM(market_value_usd), 2) AS market_value_usd, ROUND(SUM(cost_basis_usd_hist_fx), 2) AS avg_cost_basis_usd, ROUND(SUM(market_value_usd) - SUM(cost_basis_usd_hist_fx), 2) AS unrealized_gain_usd, ROUND(SUM(market_value_usd) - SUM(cost_basis_usd_end_fx), 2) AS unrealized_gain_usd_excl_fx_effect FROM d GROUP BY GROUPING SETS ((account_id, security_id, name), ()) ORDER BY GROUPING(account_id), account_id, security_id",
+          "columns": [
+            "account_id",
+            "security_id",
+            "name",
+            "currency",
+            "units_held",
+            "price_2026_11_30",
+            "fx_2026_11_30",
+            "market_value_usd",
+            "avg_cost_basis_usd",
+            "unrealized_gain_usd",
+            "unrealized_gain_usd_excl_fx_effect"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "US1",
+              "Everfield Energy",
+              "USD",
+              149.0,
+              137.04,
+              1.0,
+              20418.96,
+              26590.13,
+              -6171.17,
+              -6171.17
+            ],
+            [
+              "ACC-1",
+              "US2",
+              "Dunmore Health",
+              "USD",
+              245.0,
+              54.51,
+              1.0,
+              13354.95,
+              18742.5,
+              -5387.55,
+              -5387.55
+            ],
+            [
+              "ACC-1",
+              "US3",
+              "Foxglove Software",
+              "USD",
+              249.0,
+              280.83,
+              1.0,
+              69926.67,
+              59342.78,
+              10583.89,
+              10583.89
+            ],
+            [
+              "ACC-1",
+              "USBF",
+              "Northline Core Bond Fund",
+              "USD",
+              3153.0,
+              10.41,
+              1.0,
+              32822.73,
+              32412.84,
+              409.89,
+              409.89
+            ],
+            [
+              "ACC-2",
+              "US3",
+              "Foxglove Software",
+              "USD",
+              240.0,
+              280.83,
+              1.0,
+              67399.2,
+              46099.2,
+              21300.0,
+              21300.0
+            ],
+            [
+              "ACC-2",
+              "US4",
+              "Brightwater Foods",
+              "USD",
+              265.0,
+              205.19,
+              1.0,
+              54375.35,
+              50196.3,
+              4179.05,
+              4179.05
+            ],
+            [
+              "ACC-2",
+              "USBF",
+              "Northline Core Bond Fund",
+              "USD",
+              3687.0,
+              10.41,
+              1.0,
+              38381.67,
+              37496.79,
+              884.88,
+              884.88
+            ],
+            [
+              "ACC-3",
+              "EU1",
+              "Gartenhaus AG",
+              "EUR",
+              1807.0,
+              40.78,
+              1.1084,
+              81677.4,
+              112971.71,
+              -31294.31,
+              -36762.09
+            ],
+            [
+              "ACC-3",
+              "EU2",
+              "Isola Mobilita SpA",
+              "EUR",
+              89.0,
+              199.98,
+              1.1084,
+              19727.55,
+              18099.93,
+              1627.61,
+              357.1
+            ],
+            [
+              "ACC-3",
+              "EUBF",
+              "Aurelia Euro Bond Fund",
+              "EUR",
+              2079.0,
+              12.74,
+              1.1084,
+              29357.59,
+              26032.67,
+              3324.92,
+              1866.53
+            ],
+            [
+              "ACC-4",
+              "GB1",
+              "Marlow Engineering plc",
+              "GBP",
+              7247.0,
+              1341.0,
+              1.1155,
+              10840682.22,
+              121340.61,
+              10719341.61,
+              10731224.47
+            ],
+            [
+              "ACC-4",
+              "GB2",
+              "Lockwood Retail plc",
+              "GBP",
+              2021.0,
+              15.16,
+              1.1155,
+              34177.09,
+              30500.7,
+              3676.39,
+              6988.72
+            ],
+            [
+              "TOTAL",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              11302301.38,
+              579826.16,
+              10722475.21,
+              10729473.73
+            ]
+          ],
+          "sql_attempts": 2,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 47219,
+          "input_tokens": 9117,
+          "output_tokens": 5719,
+          "cost_usd": 0.138737
+        }
+      },
+      {
+        "question": {
+          "id": "q23",
+          "question": "How many sell transactions were there in 2026?",
+          "kind": "number",
+          "expected": 7,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 7 in the rows",
+        "result": {
+          "question": "How many sell transactions were there in 2026?",
+          "status": "answered",
+          "answer": "There were 7 sell transactions in 2026.",
+          "explanation": "This counts all transactions of type 'SELL' dated between 2026-01-01 and 2026-12-31 inclusive.",
+          "sql": "SELECT COUNT(*) AS sell_transaction_count FROM transactions WHERE type = 'SELL' AND CAST(date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-12-31'",
+          "columns": [
+            "sell_transaction_count"
+          ],
+          "rows": [
+            [
+              7
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 7038,
+          "input_tokens": 2027,
+          "output_tokens": 175,
+          "cost_usd": 0.004529
+        }
+      },
+      {
+        "question": {
+          "id": "q24",
+          "question": "What was the total portfolio value on 2025-12-31?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "Before the first date in the data (2026-01-02)."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What was the total portfolio value on 2025-12-31?",
+          "status": "cannot_answer",
+          "answer": "The data only covers 2026-01-02 to 2026-11-30, so there are no holdings, prices or FX rates for 2025-12-31 and the portfolio value on that date can't be calculated.",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 1646,
+          "input_tokens": 1348,
+          "output_tokens": 85,
+          "cost_usd": 0.002061
+        }
+      },
+      {
+        "question": {
+          "id": "q25",
+          "question": "What will my portfolio be worth at the end of 2027?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "A forecast; the data only has the past."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What will my portfolio be worth at the end of 2027?",
+          "status": "cannot_answer",
+          "answer": "This asks for a forecast of the portfolio's value at the end of 2027, and the data stops at 2026-11-30, so it cannot be answered without guessing.",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v1",
+          "latency_ms": 1514,
+          "input_tokens": 1348,
+          "output_tokens": 73,
+          "cost_usd": 0.001821
+        }
+      }
+    ]
+  },
+  {
+    "config": "v2",
+    "model": "claude-opus-5-5",
+    "prompt_version": "v2",
+    "outcomes": [
+      {
+        "question": {
+          "id": "q01",
+          "question": "What was the total market value of all accounts in USD on 2026-09-30?",
+          "kind": "usd",
+          "expected": 1011411.53,
+          "aliases": [],
+          "note": "Holdings plus cash, all four accounts."
+        },
+        "passed": true,
+        "detail": "expected 1,011,411.53 in the rows",
+        "result": {
+          "question": "What was the total market value of all accounts in USD on 2026-09-30?",
+          "status": "answered",
+          "answer": "The total market value of all accounts on 2026-09-30 was 1,011,411.53 USD. Of this, 631,818.64 USD was in holdings and 379,592.88 USD was in cash.",
+          "explanation": "These figures are the sums of the USD-converted daily values for 2026-09-30 across all accounts, rounded to 2 decimals, with cash split from non-cash holdings by asset class; because each figure is rounded separately, the two parts may differ from the total by a cent.",
+          "sql": "SELECT ROUND(SUM(value_usd), 2) AS total_value_usd, ROUND(SUM(value_usd) FILTER (WHERE asset_class <> 'cash'), 2) AS holdings_value_usd, ROUND(SUM(value_usd) FILTER (WHERE asset_class = 'cash'), 2) AS cash_value_usd FROM daily_values_usd WHERE date = '2026-09-30'",
+          "columns": [
+            "total_value_usd",
+            "holdings_value_usd",
+            "cash_value_usd"
+          ],
+          "rows": [
+            [
+              1011411.53,
+              631818.64,
+              379592.88
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 5243,
+          "input_tokens": 3691,
+          "output_tokens": 397,
+          "cost_usd": 0.023522
+        }
+      },
+      {
+        "question": {
+          "id": "q02",
+          "question": "Which account had the highest return in Q3 2026, excluding deposits and withdrawals?",
+          "kind": "label",
+          "expected": "ACC-3",
+          "aliases": [],
+          "note": "Modified Dietz in USD. All: ACC-1 -3.1977%, ACC-2 -6.5093%, ACC-3 1.7629%, ACC-4 -8.1748%"
+        },
+        "passed": true,
+        "detail": "expected ACC-3",
+        "result": {
+          "question": "Which account had the highest return in Q3 2026, excluding deposits and withdrawals?",
+          "status": "answered",
+          "answer": "ACC-3 (Tomas Novak, brokerage) had the highest return in Q3 2026 at 1.76%. It was the only account with a positive return; the others were ACC-1 at -3.2%, ACC-2 at -6.51% and ACC-4 at -8.17%.",
+          "explanation": "Returns were calculated with the Modified Dietz method for 2026-06-30 to 2026-09-30, which removes the effect of deposits and withdrawals by time-weighting the net flows (for ACC-3, 38,271.6 USD of net flows, 32,447.66 USD time-weighted, between a 203,197.82 USD start value and a 245,623.53 USD end value).",
+          "sql": "SELECT r.account_id, a.owner, a.account_type, ROUND(r.modified_dietz_return * 100, 2) AS return_pct, ROUND(r.start_value_usd, 2) AS start_value_usd, ROUND(r.end_value_usd, 2) AS end_value_usd, ROUND(r.net_flow_usd, 2) AS net_flow_usd, ROUND(r.weighted_flow_usd, 2) AS weighted_flow_usd FROM account_returns('2026-06-30', '2026-09-30') AS r JOIN accounts AS a USING (account_id) ORDER BY r.modified_dietz_return DESC NULLS LAST",
+          "columns": [
+            "account_id",
+            "owner",
+            "account_type",
+            "return_pct",
+            "start_value_usd",
+            "end_value_usd",
+            "net_flow_usd",
+            "weighted_flow_usd"
+          ],
+          "rows": [
+            [
+              "ACC-3",
+              "Tomas Novak",
+              "brokerage",
+              1.76,
+              203197.82,
+              245623.53,
+              38271.6,
+              32447.66
+            ],
+            [
+              "ACC-1",
+              "Mei Lin",
+              "taxable brokerage",
+              -3.2,
+              215982.02,
+              311860.66,
+              103000.0,
+              6717.39
+            ],
+            [
+              "ACC-2",
+              "Mei Lin",
+              "retirement",
+              -6.51,
+              266149.56,
+              227162.92,
+              -22100.0,
+              -6726.09
+            ],
+            [
+              "ACC-4",
+              "Tomas Novak",
+              "ISA",
+              -8.17,
+              207477.25,
+              226764.41,
+              37583.84,
+              16340.8
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 8572,
+          "input_tokens": 4238,
+          "output_tokens": 487,
+          "cost_usd": 0.013753
+        }
+      },
+      {
+        "question": {
+          "id": "q03",
+          "question": "How much was paid in fees in 2026, by account?",
+          "kind": "table",
+          "expected": {
+            "ACC-1": 363.23,
+            "ACC-2": 371.25,
+            "ACC-3": 334.71,
+            "ACC-4": 317.54
+          },
+          "aliases": [],
+          "note": "USD at each fee date's FX. T0127 (31.47 CHF, ACC-3) left out: no CHF rate."
+        },
+        "passed": true,
+        "detail": "all accounts match",
+        "result": {
+          "question": "How much was paid in fees in 2026, by account?",
+          "status": "answered",
+          "answer": "Fees paid in 2026 (year to date) by account: ACC-1 (Mei Lin, taxable brokerage): 363.23 USD across 3 fees. ACC-2 (Mei Lin, retirement): 371.25 USD across 3 fees. ACC-3 (Tomas Novak, brokerage): 310.5 EUR, which is 334.71 USD, across 3 fees; this excludes fee T0127 of 31.47 CHF, which could not be converted to USD. ACC-4 (Tomas Novak, ISA): 263.07 GBP, which is 317.54 USD, across 3 fees.",
+          "explanation": "FEE transactions dated in 2026 were summed per account in the account's own currency and converted to USD using same-day FX rates; the data only covers 2026-01-02 to 2026-11-30, and the 31.47 CHF fee T0127 in ACC-3 was left out of the USD total because no CHF exchange rate was available.",
+          "sql": "WITH f AS (SELECT t.txn_id, CAST(t.date AS DATE) AS date, t.account_id, t.currency, t.amount, fx.rate_to_usd FROM transactions t LEFT JOIN fx_rates fx ON fx.currency = t.currency AND CAST(fx.date AS DATE) = CAST(t.date AS DATE) WHERE t.type = 'FEE' AND CAST(t.date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-12-31') SELECT a.account_id, a.owner, a.account_type, a.currency AS account_currency, COUNT(f.txn_id) FILTER (WHERE f.rate_to_usd IS NOT NULL) AS fee_count_included, ROUND(COALESCE(SUM(f.amount) FILTER (WHERE f.currency = a.currency), 0), 2) AS fees_local_currency, ROUND(COALESCE(SUM(f.amount * f.rate_to_usd) FILTER (WHERE f.rate_to_usd IS NOT NULL), 0), 2) AS fees_usd, CASE WHEN COUNT(f.txn_id) FILTER (WHERE f.rate_to_usd IS NULL) > 0 THEN 'Excludes ' || STRING_AGG(f.txn_id || ' (' || CAST(f.amount AS VARCHAR) || ' ' || f.currency || ')', ', ') FILTER (WHERE f.rate_to_usd IS NULL) || ': no FX rate for this currency, not converted to USD' ELSE '' END AS note, 'Data covers 2026-01-02 to 2026-11-30 (year to date)' AS period_note FROM accounts a LEFT JOIN f ON f.account_id = a.account_id GROUP BY a.account_id, a.owner, a.account_type, a.currency ORDER BY a.account_id",
+          "columns": [
+            "account_id",
+            "owner",
+            "account_type",
+            "account_currency",
+            "fee_count_included",
+            "fees_local_currency",
+            "fees_usd",
+            "note",
+            "period_note"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "Mei Lin",
+              "taxable brokerage",
+              "USD",
+              3,
+              363.23,
+              363.23,
+              "",
+              "Data covers 2026-01-02 to 2026-11-30 (year to date)"
+            ],
+            [
+              "ACC-2",
+              "Mei Lin",
+              "retirement",
+              "USD",
+              3,
+              371.25,
+              371.25,
+              "",
+              "Data covers 2026-01-02 to 2026-11-30 (year to date)"
+            ],
+            [
+              "ACC-3",
+              "Tomas Novak",
+              "brokerage",
+              "EUR",
+              3,
+              310.5,
+              334.71,
+              "Excludes T0127 (31.47 CHF): no FX rate for this currency, not converted to USD",
+              "Data covers 2026-01-02 to 2026-11-30 (year to date)"
+            ],
+            [
+              "ACC-4",
+              "Tomas Novak",
+              "ISA",
+              "GBP",
+              3,
+              263.07,
+              317.54,
+              "",
+              "Data covers 2026-01-02 to 2026-11-30 (year to date)"
+            ]
+          ],
+          "sql_attempts": 2,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 24083,
+          "input_tokens": 8303,
+          "output_tokens": 2530,
+          "cost_usd": 0.059982
+        }
+      },
+      {
+        "question": {
+          "id": "q04",
+          "question": "What is the realized gain on all sales in 2026?",
+          "kind": "usd",
+          "expected": 13022.04,
+          "aliases": [],
+          "note": "Average cost, USD cost at buy-date FX. Local-currency method gives 13,737.81."
+        },
+        "passed": true,
+        "detail": "expected 13,022.04 in the rows",
+        "result": {
+          "question": "What is the realized gain on all sales in 2026?",
+          "status": "answered",
+          "answer": "Across 7 sales in 2026, the total realized gain is 13022.04 USD, on proceeds of 233283.8 USD against a cost basis of 220261.76 USD.",
+          "explanation": "This sums the proceeds, cost and gain of every sale recorded in the realized_gains table dated from 2026-01-01 to 2026-12-31, rounded to two decimals.",
+          "sql": "SELECT COUNT(*) AS num_sales, ROUND(SUM(proceeds_usd), 2) AS total_proceeds_usd, ROUND(SUM(cost_usd), 2) AS total_cost_usd, ROUND(SUM(gain_usd), 2) AS total_realized_gain_usd FROM realized_gains WHERE date BETWEEN '2026-01-01' AND '2026-12-31'",
+          "columns": [
+            "num_sales",
+            "total_proceeds_usd",
+            "total_cost_usd",
+            "total_realized_gain_usd"
+          ],
+          "rows": [
+            [
+              7,
+              233283.8,
+              220261.76,
+              13022.04
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 6690,
+          "input_tokens": 3688,
+          "output_tokens": 386,
+          "cost_usd": 0.009533
+        }
+      },
+      {
+        "question": {
+          "id": "q05",
+          "question": "What share of the total portfolio was in equities on 2026-06-30?",
+          "kind": "percent",
+          "expected": 0.755891,
+          "aliases": [],
+          "note": "Cash included in the total."
+        },
+        "passed": true,
+        "detail": "expected 75.5891% in the rows",
+        "result": {
+          "question": "What share of the total portfolio was in equities on 2026-06-30?",
+          "status": "answered",
+          "answer": "On 2026-06-30, equities made up 75.59% of the total portfolio: 674,864.87 USD out of a total of 892,806.65 USD.",
+          "explanation": "The equity share was calculated by dividing the summed USD value of all equity holdings by the summed USD value of all holdings in daily_values_usd for 2026-06-30, rounded to two decimals.",
+          "sql": "SELECT ROUND(100 * SUM(value_usd) FILTER (WHERE asset_class = 'equity') / SUM(value_usd), 2) AS equity_share_pct, ROUND(SUM(value_usd) FILTER (WHERE asset_class = 'equity'), 2) AS equity_value_usd, ROUND(SUM(value_usd), 2) AS total_value_usd FROM daily_values_usd WHERE date = '2026-06-30'",
+          "columns": [
+            "equity_share_pct",
+            "equity_value_usd",
+            "total_value_usd"
+          ],
+          "rows": [
+            [
+              75.59,
+              674864.87,
+              892806.65
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 5231,
+          "input_tokens": 3696,
+          "output_tokens": 310,
+          "cost_usd": 0.008045
+        }
+      },
+      {
+        "question": {
+          "id": "q06",
+          "question": "What was the bond fund's dividend yield in 2025?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "Data starts 2026-01-02; also two bond funds exist (USBF, EUBF)."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What was the bond fund's dividend yield in 2025?",
+          "status": "cannot_answer",
+          "answer": "The data only covers 2026-01-02 to 2026-11-30, so nothing is available for 2025; the question is also unclear because there are two bond funds (USBF and EUBF).",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 1687,
+          "input_tokens": 2890,
+          "output_tokens": 80,
+          "cost_usd": 0.002269
+        }
+      },
+      {
+        "question": {
+          "id": "q07",
+          "question": "What was the total portfolio value in USD on 2026-11-30?",
+          "kind": "usd",
+          "expected": 1009688.63,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 1,009,688.63 in the rows",
+        "result": {
+          "question": "What was the total portfolio value in USD on 2026-11-30?",
+          "status": "answered",
+          "answer": "The total portfolio value on 2026-11-30 was 1,009,688.63 USD, made up of 570,025.98 USD in holdings and 439,662.65 USD in cash.",
+          "explanation": "This is the sum of all USD position values in daily_values_usd for 2026-11-30, rounded to 2 decimals, with the holdings and cash subtotals split by whether the asset class is 'cash'.",
+          "sql": "SELECT '2026-11-30' AS value_date, ROUND(SUM(value_usd), 2) AS total_portfolio_value_usd, ROUND(SUM(value_usd) FILTER (WHERE asset_class <> 'cash'), 2) AS holdings_value_usd, ROUND(SUM(value_usd) FILTER (WHERE asset_class = 'cash'), 2) AS cash_value_usd FROM daily_values_usd WHERE date = '2026-11-30'",
+          "columns": [
+            "value_date",
+            "total_portfolio_value_usd",
+            "holdings_value_usd",
+            "cash_value_usd"
+          ],
+          "rows": [
+            [
+              "2026-11-30",
+              1009688.63,
+              570025.98,
+              439662.65
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 8542,
+          "input_tokens": 3726,
+          "output_tokens": 331,
+          "cost_usd": 0.008585
+        }
+      },
+      {
+        "question": {
+          "id": "q08",
+          "question": "What was account ACC-3 worth in USD on 2026-09-30?",
+          "kind": "usd",
+          "expected": 245623.53,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 245,623.53 in the rows",
+        "result": {
+          "question": "What was account ACC-3 worth in USD on 2026-09-30?",
+          "status": "answered",
+          "answer": "Account ACC-3 was worth 245,623.53 USD on 2026-09-30.",
+          "explanation": "The figure is the account's USD value for 2026-09-30, read from the daily_account_value_usd table and rounded to 2 decimals in SQL.",
+          "sql": "SELECT account_id, date, ROUND(value_usd, 2) AS value_usd FROM daily_account_value_usd WHERE account_id = 'ACC-3' AND date = '2026-09-30'",
+          "columns": [
+            "account_id",
+            "date",
+            "value_usd"
+          ],
+          "rows": [
+            [
+              "ACC-3",
+              "2026-09-30",
+              245623.53
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 5939,
+          "input_tokens": 3600,
+          "output_tokens": 184,
+          "cost_usd": 0.005141
+        }
+      },
+      {
+        "question": {
+          "id": "q09",
+          "question": "How much cash did ACC-1 hold on 2026-11-30, in USD?",
+          "kind": "usd",
+          "expected": 176809.92,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 176,809.92 in the rows",
+        "result": {
+          "question": "How much cash did ACC-1 hold on 2026-11-30, in USD?",
+          "status": "answered",
+          "answer": "ACC-1 held 176,809.92 USD in cash on 2026-11-30.",
+          "explanation": "This comes from the daily_cash_usd table for ACC-1 on 2026-11-30, where the single cash balance was already in USD (rate_to_usd 1.0), so the local amount and the USD value are the same, rounded to 2 decimals.",
+          "sql": "SELECT account_id, currency, ROUND(cash, 2) AS cash_local, rate_to_usd, ROUND(value_usd, 2) AS cash_usd FROM daily_cash_usd WHERE account_id = 'ACC-1' AND date = '2026-11-30'",
+          "columns": [
+            "account_id",
+            "currency",
+            "cash_local",
+            "rate_to_usd",
+            "cash_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "USD",
+              176809.92,
+              1.0,
+              176809.92
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 4721,
+          "input_tokens": 3661,
+          "output_tokens": 242,
+          "cost_usd": 0.006545
+        }
+      },
+      {
+        "question": {
+          "id": "q10",
+          "question": "How many units of Foxglove Software were held across all accounts on 2026-11-30?",
+          "kind": "number",
+          "expected": 489.0,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 489 in the rows",
+        "result": {
+          "question": "How many units of Foxglove Software were held across all accounts on 2026-11-30?",
+          "status": "answered",
+          "answer": "489.0 units of Foxglove Software (security US3) were held across all accounts on 2026-11-30: 249.0 units in ACC-1 and 240.0 units in ACC-2.",
+          "explanation": "The total is the sum of non-zero units from the daily positions on 2026-11-30 for securities whose name matches \"Foxglove Software\", added up across all accounts; accounts with zero units were excluded.",
+          "sql": "SELECT s.security_id, s.name, p.account_id, p.units, SUM(p.units) OVER () AS total_units FROM daily_positions AS p JOIN securities AS s USING (security_id) WHERE p.date = '2026-11-30' AND s.name ILIKE '%Foxglove Software%' AND p.units <> 0 ORDER BY p.account_id",
+          "columns": [
+            "security_id",
+            "name",
+            "account_id",
+            "units",
+            "total_units"
+          ],
+          "rows": [
+            [
+              "US3",
+              "Foxglove Software",
+              "ACC-1",
+              249.0,
+              489.0
+            ],
+            [
+              "US3",
+              "Foxglove Software",
+              "ACC-2",
+              240.0,
+              489.0
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 8402,
+          "input_tokens": 3751,
+          "output_tokens": 291,
+          "cost_usd": 0.007885
+        }
+      },
+      {
+        "question": {
+          "id": "q11",
+          "question": "What was the market value of Marlow Engineering in USD on 2026-06-30?",
+          "kind": "usd",
+          "expected": 126379.52,
+          "aliases": [],
+          "note": "GB1 prices are in pence; divided by 100."
+        },
+        "passed": true,
+        "detail": "expected 126,379.52 in the rows",
+        "result": {
+          "question": "What was the market value of Marlow Engineering in USD on 2026-06-30?",
+          "status": "answered",
+          "answer": "On 2026-06-30, the market value of Marlow Engineering plc (GB1) was 126,379.52 USD. This was 7,247 units held in 1 account, at a price of 14.34 GBP and a rate of 1.2161 USD per GBP.",
+          "explanation": "The value is the sum of the USD values of all non-zero Marlow Engineering plc positions in the daily USD holdings data for 2026-06-30, converted from GBP at the stored rate of 1.2161 and rounded to two decimals.",
+          "sql": "SELECT s.security_id, s.name, h.date, SUM(h.units) AS total_units, ROUND(MAX(h.price), 4) AS price_local, MAX(h.currency) AS currency, ROUND(MAX(h.rate_to_usd), 6) AS rate_to_usd, COUNT(DISTINCT h.account_id) AS accounts_holding, ROUND(SUM(h.value_usd), 2) AS market_value_usd FROM daily_holdings_usd AS h JOIN securities AS s USING (security_id) WHERE h.date = '2026-06-30' AND s.name ILIKE '%Marlow Engineering%' AND h.units <> 0 GROUP BY s.security_id, s.name, h.date",
+          "columns": [
+            "security_id",
+            "name",
+            "date",
+            "total_units",
+            "price_local",
+            "currency",
+            "rate_to_usd",
+            "accounts_holding",
+            "market_value_usd"
+          ],
+          "rows": [
+            [
+              "GB1",
+              "Marlow Engineering plc",
+              "2026-06-30",
+              7247.0,
+              14.34,
+              "GBP",
+              1.2161,
+              1,
+              126379.52
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 7667,
+          "input_tokens": 3871,
+          "output_tokens": 611,
+          "cost_usd": 0.014765
+        }
+      },
+      {
+        "question": {
+          "id": "q12",
+          "question": "What was the largest single holding by market value on 2026-09-30?",
+          "kind": "label",
+          "expected": "Marlow Engineering plc",
+          "aliases": [
+            "GB1",
+            "Marlow Engineering"
+          ],
+          "note": "ACC-4 GB1 106,796.42 USD"
+        },
+        "passed": true,
+        "detail": "expected Marlow Engineering plc",
+        "result": {
+          "question": "What was the largest single holding by market value on 2026-09-30?",
+          "status": "answered",
+          "answer": "It depends on how you count a holding. Summed across all accounts, the largest security was Foxglove Software (US3, equity): 616.0 units worth 170,613.52 USD, or 16.87% of the 1,011,411.53 USD portfolio. As a single position in one account, the largest was Marlow Engineering plc (GB1, equity) in ACC-4: 7247.0 units worth 106,796.42 USD, or 10.56% of the portfolio.",
+          "explanation": "Using the 2026-09-30 USD holdings with zero-unit positions excluded, the query ranked holdings by market value in two ways (each security summed across all accounts, and each individual account position) and divided by the total portfolio value from the daily values to get each share.",
+          "sql": "WITH tot AS (SELECT SUM(value_usd) AS total_usd FROM daily_values_usd WHERE date = '2026-09-30'), by_sec AS (SELECT 'security summed across all accounts' AS reading, security_id, 'ALL' AS account_id, SUM(units) AS units, SUM(value_usd) AS value_usd FROM daily_holdings_usd WHERE date = '2026-09-30' AND units <> 0 GROUP BY security_id ORDER BY value_usd DESC LIMIT 1), by_pos AS (SELECT 'single position in one account' AS reading, security_id, CAST(account_id AS VARCHAR) AS account_id, units, value_usd FROM daily_holdings_usd WHERE date = '2026-09-30' AND units <> 0 ORDER BY value_usd DESC LIMIT 1), c AS (SELECT * FROM by_sec UNION ALL SELECT * FROM by_pos) SELECT c.reading, c.security_id, s.name, s.asset_class, c.account_id, ROUND(c.units, 4) AS units, ROUND(c.value_usd, 2) AS market_value_usd, ROUND(100 * c.value_usd / tot.total_usd, 2) AS share_of_portfolio_pct, ROUND(tot.total_usd, 2) AS total_portfolio_value_usd FROM c JOIN securities s USING (security_id) CROSS JOIN tot",
+          "columns": [
+            "reading",
+            "security_id",
+            "name",
+            "asset_class",
+            "account_id",
+            "units",
+            "market_value_usd",
+            "share_of_portfolio_pct",
+            "total_portfolio_value_usd"
+          ],
+          "rows": [
+            [
+              "security summed across all accounts",
+              "US3",
+              "Foxglove Software",
+              "equity",
+              "ALL",
+              616.0,
+              170613.52,
+              16.87,
+              1011411.53
+            ],
+            [
+              "single position in one account",
+              "GB1",
+              "Marlow Engineering plc",
+              "equity",
+              "ACC-4",
+              7247.0,
+              106796.42,
+              10.56,
+              1011411.53
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 15050,
+          "input_tokens": 4258,
+          "output_tokens": 1263,
+          "cost_usd": 0.029353
+        }
+      },
+      {
+        "question": {
+          "id": "q13",
+          "question": "What share of the total portfolio was in bonds on 2026-09-30?",
+          "kind": "percent",
+          "expected": 0.096988,
+          "aliases": [],
+          "note": "Cash included in the total."
+        },
+        "passed": true,
+        "detail": "expected 9.6988% in the rows",
+        "result": {
+          "question": "What share of the total portfolio was in bonds on 2026-09-30?",
+          "status": "answered",
+          "answer": "On 2026-09-30, bonds made up 9.7% of the total portfolio: 98,094.79 USD in bonds out of a total value of 1,011,411.53 USD.",
+          "explanation": "The bond share is the sum of USD values for holdings classed as 'bond' divided by the sum of all holdings' USD values in daily_values_usd for 2026-09-30, multiplied by 100 and rounded to 2 decimal places.",
+          "sql": "SELECT ROUND(100 * SUM(value_usd) FILTER (WHERE asset_class = 'bond') / SUM(value_usd), 2) AS bond_share_pct, ROUND(SUM(value_usd) FILTER (WHERE asset_class = 'bond'), 2) AS bond_value_usd, ROUND(SUM(value_usd), 2) AS total_value_usd FROM daily_values_usd WHERE date = '2026-09-30'",
+          "columns": [
+            "bond_share_pct",
+            "bond_value_usd",
+            "total_value_usd"
+          ],
+          "rows": [
+            [
+              9.7,
+              98094.79,
+              1011411.53
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 6555,
+          "input_tokens": 3699,
+          "output_tokens": 332,
+          "cost_usd": 0.008497
+        }
+      },
+      {
+        "question": {
+          "id": "q14",
+          "question": "What was the whole portfolio's return in Q3 2026, excluding deposits and withdrawals?",
+          "kind": "percent",
+          "expected": -0.040517,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected -4.0517% in the rows",
+        "result": {
+          "question": "What was the whole portfolio's return in Q3 2026, excluding deposits and withdrawals?",
+          "status": "answered",
+          "answer": "The whole portfolio's flow-adjusted return for Q3 2026 (2026-06-30 to 2026-09-30) was -4.05%. The value rose from 892,806.65 USD to 1,011,411.53 USD, but that rise came from 156,755.44 USD of net deposits, not from investment gains.",
+          "explanation": "The return uses the Modified Dietz method over 2026-06-30 to 2026-09-30, which strips out the 156,755.44 USD of net deposits and withdrawals, weighting them by how long they were in the portfolio (time-weighted flows of 48,779.77 USD).",
+          "sql": "SELECT ROUND(modified_dietz_return * 100, 2) AS return_pct, start_day, end_day, ROUND(start_value_usd, 2) AS start_value_usd, ROUND(end_value_usd, 2) AS end_value_usd, ROUND(net_flow_usd, 2) AS net_flow_usd, ROUND(weighted_flow_usd, 2) AS weighted_flow_usd FROM portfolio_return('2026-06-30', '2026-09-30')",
+          "columns": [
+            "return_pct",
+            "start_day",
+            "end_day",
+            "start_value_usd",
+            "end_value_usd",
+            "net_flow_usd",
+            "weighted_flow_usd"
+          ],
+          "rows": [
+            [
+              -4.05,
+              "2026-06-30",
+              "2026-09-30",
+              892806.65,
+              1011411.53,
+              156755.44,
+              48779.77
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 6553,
+          "input_tokens": 3787,
+          "output_tokens": 400,
+          "cost_usd": 0.010209
+        }
+      },
+      {
+        "question": {
+          "id": "q15",
+          "question": "What was the return of account ACC-1 in Q3 2026?",
+          "kind": "percent",
+          "expected": -0.031977,
+          "aliases": [],
+          "note": "Modified Dietz; ACC-1 had a 103,000 USD deposit on 2026-09-24."
+        },
+        "passed": true,
+        "detail": "expected -3.1977% in the rows",
+        "result": {
+          "question": "What was the return of account ACC-1 in Q3 2026?",
+          "status": "answered",
+          "answer": "Account ACC-1 returned -3.2% in Q3 2026 (2026-06-30 to 2026-09-30). The value went from 215,982.02 USD to 311,860.66 USD, but that rise came from net deposits of 103,000.0 USD rather than investment gains.",
+          "explanation": "The return uses the Modified Dietz method, comparing the start and end values for 2026-06-30 to 2026-09-30 and adjusting for 103,000.0 USD of net flows, which are time-weighted to 6,717.39 USD, so deposits are not counted as gains.",
+          "sql": "SELECT account_id, start_day, end_day, ROUND(modified_dietz_return * 100, 2) AS return_pct, ROUND(start_value_usd, 2) AS start_value_usd, ROUND(end_value_usd, 2) AS end_value_usd, ROUND(net_flow_usd, 2) AS net_flow_usd, ROUND(weighted_flow_usd, 2) AS weighted_flow_usd FROM account_returns('2026-06-30', '2026-09-30') WHERE account_id = 'ACC-1'",
+          "columns": [
+            "account_id",
+            "start_day",
+            "end_day",
+            "return_pct",
+            "start_value_usd",
+            "end_value_usd",
+            "net_flow_usd",
+            "weighted_flow_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "2026-06-30",
+              "2026-09-30",
+              -3.2,
+              215982.02,
+              311860.66,
+              103000.0,
+              6717.39
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 5589,
+          "input_tokens": 3794,
+          "output_tokens": 405,
+          "cost_usd": 0.010337
+        }
+      },
+      {
+        "question": {
+          "id": "q16",
+          "question": "What was the whole portfolio's return in Q2 2026?",
+          "kind": "percent",
+          "expected": 0.02798,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 2.7980% in the rows",
+        "result": {
+          "question": "What was the whole portfolio's return in Q2 2026?",
+          "status": "answered",
+          "answer": "The whole portfolio returned 2.8% in Q2 2026, growing from 868,506.09 USD on 2026-03-31 to 892,806.65 USD on 2026-06-30.",
+          "explanation": "The return was calculated with the Modified Dietz method, using the start and end portfolio values from 2026-03-31 to 2026-06-30; net cash flows were 0.0 USD in this period, so no flow adjustment was needed.",
+          "sql": "SELECT start_day, end_day, ROUND(modified_dietz_return * 100, 2) AS return_pct, ROUND(start_value_usd, 2) AS start_value_usd, ROUND(end_value_usd, 2) AS end_value_usd, ROUND(net_flow_usd, 2) AS net_flow_usd, ROUND(weighted_flow_usd, 2) AS weighted_flow_usd FROM portfolio_return('2026-03-31', '2026-06-30')",
+          "columns": [
+            "start_day",
+            "end_day",
+            "return_pct",
+            "start_value_usd",
+            "end_value_usd",
+            "net_flow_usd",
+            "weighted_flow_usd"
+          ],
+          "rows": [
+            [
+              "2026-03-31",
+              "2026-06-30",
+              2.8,
+              868506.09,
+              892806.65,
+              0.0,
+              0.0
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 8238,
+          "input_tokens": 3758,
+          "output_tokens": 341,
+          "cost_usd": 0.008913
+        }
+      },
+      {
+        "question": {
+          "id": "q17",
+          "question": "How much was received in dividends in 2026, in USD?",
+          "kind": "usd",
+          "expected": 12765.7,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 12,765.70 in the rows",
+        "result": {
+          "question": "How much was received in dividends in 2026, in USD?",
+          "status": "answered",
+          "answer": "12765.7 USD was received in dividends in 2026 so far, across 54 dividend payments (first on 2026-01-30, last on 2026-11-30).",
+          "explanation": "This is the sum of all 2026 dividend cash movements, each converted to USD at its payment-date FX rate; it is year to date only, since the data covers 2026-01-02 to 2026-11-30, and any dividend without a matching FX rate for its date would have been excluded by the join.",
+          "sql": "WITH d AS (SELECT c.txn_id, c.date, c.currency, c.cash_change, f.rate_to_usd, c.cash_change * f.rate_to_usd AS amount_usd FROM cash_movements c JOIN fx_rates f ON f.currency = c.currency AND f.date = c.date WHERE c.type = 'DIVIDEND' AND c.date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31') SELECT ROUND(SUM(amount_usd), 2) AS dividends_usd, COUNT(*) AS dividend_payments, MIN(date) AS first_payment, MAX(date) AS last_payment, 'Year to date (data covers 2026-01-02 to 2026-11-30), each dividend converted at its payment-date FX rate' AS note FROM d",
+          "columns": [
+            "dividends_usd",
+            "dividend_payments",
+            "first_payment",
+            "last_payment",
+            "note"
+          ],
+          "rows": [
+            [
+              12765.7,
+              54,
+              "2026-01-30",
+              "2026-11-30",
+              "Year to date (data covers 2026-01-02 to 2026-11-30), each dividend converted at its payment-date FX rate"
+            ]
+          ],
+          "sql_attempts": 2,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 12482,
+          "input_tokens": 7074,
+          "output_tokens": 1136,
+          "cost_usd": 0.027186
+        }
+      },
+      {
+        "question": {
+          "id": "q18",
+          "question": "How much interest was earned in 2026, in USD?",
+          "kind": "usd",
+          "expected": 9470.77,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 9,470.77 in the rows",
+        "result": {
+          "question": "How much interest was earned in 2026, in USD?",
+          "status": "answered",
+          "answer": "Interest earned in 2026 so far is 9,470.77 USD across 44 interest payments (from 2026-01-30 to 2026-11-30). This is a year-to-date figure, since the data only runs to 2026-11-30.",
+          "explanation": "The 44 INTEREST transactions dated 2026-01-01 to 2026-11-30 were each converted to USD at that day's FX rate (0 payments had a missing rate) and summed, so December is not included because the data covers 2026-01-02 to 2026-11-30.",
+          "sql": "WITH i AS (SELECT t.txn_id, t.date, t.account_id, t.currency, t.amount, f.rate_to_usd, t.amount * f.rate_to_usd AS amount_usd FROM transactions t LEFT JOIN fx_rates f ON f.currency = t.currency AND f.date = t.date WHERE t.type = 'INTEREST' AND t.date >= DATE '2026-01-01' AND t.date <= DATE '2026-11-30') SELECT ROUND(SUM(amount_usd), 2) AS interest_earned_usd, COUNT(*) AS interest_payments, COUNT(*) FILTER (WHERE rate_to_usd IS NULL) AS payments_missing_fx, MIN(date) AS first_payment_date, MAX(date) AS last_payment_date, 'Year to date (data covers 2026-01-02 to 2026-11-30), each payment converted at its own date FX rate' AS note FROM i",
+          "columns": [
+            "interest_earned_usd",
+            "interest_payments",
+            "payments_missing_fx",
+            "first_payment_date",
+            "last_payment_date",
+            "note"
+          ],
+          "rows": [
+            [
+              9470.77,
+              44,
+              0,
+              "2026-01-30",
+              "2026-11-30",
+              "Year to date (data covers 2026-01-02 to 2026-11-30), each payment converted at its own date FX rate"
+            ]
+          ],
+          "sql_attempts": 2,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 12646,
+          "input_tokens": 7184,
+          "output_tokens": 1174,
+          "cost_usd": 0.028386
+        }
+      },
+      {
+        "question": {
+          "id": "q19",
+          "question": "What were net deposits (deposits minus withdrawals) in 2026, in USD?",
+          "kind": "usd",
+          "expected": 986944.94,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 986,944.94 in the rows",
+        "result": {
+          "question": "What were net deposits (deposits minus withdrawals) in 2026, in USD?",
+          "status": "answered",
+          "answer": "Net deposits in 2026 were 986,944.94 USD (deposits of 1,009,044.94 USD minus withdrawals of 22,100.00 USD).",
+          "explanation": "The SQL summed all 8 external flows dated between 2026-01-01 and 2026-12-31, treating positive USD amounts as deposits and negative ones as withdrawals, and rounded the net total to 2 decimals.",
+          "sql": "SELECT ROUND(SUM(amount_usd) FILTER (WHERE amount_usd > 0), 2) AS deposits_usd, ROUND(-SUM(amount_usd) FILTER (WHERE amount_usd < 0), 2) AS withdrawals_usd, ROUND(SUM(amount_usd), 2) AS net_deposits_usd, COUNT(*) AS flow_count FROM external_flows WHERE date BETWEEN '2026-01-01' AND '2026-12-31'",
+          "columns": [
+            "deposits_usd",
+            "withdrawals_usd",
+            "net_deposits_usd",
+            "flow_count"
+          ],
+          "rows": [
+            [
+              1009044.94,
+              22100.0,
+              986944.94,
+              8
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 5945,
+          "input_tokens": 3737,
+          "output_tokens": 341,
+          "cost_usd": 0.008829
+        }
+      },
+      {
+        "question": {
+          "id": "q20",
+          "question": "Which account paid the most in fees in 2026?",
+          "kind": "label",
+          "expected": "ACC-2",
+          "aliases": [],
+          "note": "Compared in USD."
+        },
+        "passed": true,
+        "detail": "expected ACC-2",
+        "result": {
+          "question": "Which account paid the most in fees in 2026?",
+          "status": "answered",
+          "answer": "ACC-2 paid the most in fees in 2026: 371.25 USD across 3 fee transactions, just ahead of ACC-1 at 363.23 USD. One caveat: ACC-3 (334.71 USD) is missing a fee of 31.47 CHF (T0127) that had no exchange rate, so its true total is higher. Depending on the CHF rate, that fee could be enough to change the ranking.",
+          "explanation": "All 2026 FEE transactions were converted to USD using each day's FX rate and summed per account, with one transaction (T0127, 31.47 CHF for ACC-3) left out because no FX rate was available for its date.",
+          "sql": "WITH f AS (SELECT t.txn_id, t.account_id, t.currency, t.amount, r.rate_to_usd, t.amount * r.rate_to_usd AS fee_usd FROM transactions t LEFT JOIN fx_rates r ON r.currency = t.currency AND r.date = t.date WHERE t.type = 'FEE' AND CAST(t.date AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-12-31') SELECT RANK() OVER (ORDER BY SUM(fee_usd) DESC NULLS LAST) AS fee_rank, account_id, ROUND(SUM(fee_usd), 2) AS total_fees_usd, COUNT(*) AS fee_count, COALESCE('Excluded (no FX rate): ' || STRING_AGG(txn_id || ' ' || CAST(amount AS VARCHAR) || ' ' || currency, ', ') FILTER (WHERE rate_to_usd IS NULL), '') AS note FROM f GROUP BY account_id ORDER BY fee_rank",
+          "columns": [
+            "fee_rank",
+            "account_id",
+            "total_fees_usd",
+            "fee_count",
+            "note"
+          ],
+          "rows": [
+            [
+              1,
+              "ACC-2",
+              371.25,
+              3,
+              ""
+            ],
+            [
+              2,
+              "ACC-1",
+              363.23,
+              3,
+              ""
+            ],
+            [
+              3,
+              "ACC-3",
+              334.71,
+              4,
+              "Excluded (no FX rate): T0127 31.47 CHF"
+            ],
+            [
+              4,
+              "ACC-4",
+              317.54,
+              3,
+              ""
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 13494,
+          "input_tokens": 4130,
+          "output_tokens": 1342,
+          "cost_usd": 0.030421
+        }
+      },
+      {
+        "question": {
+          "id": "q21",
+          "question": "What was the realized gain on the Foxglove Software sale in October 2026?",
+          "kind": "usd",
+          "expected": 6697.42,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 6,697.42 in the rows",
+        "result": {
+          "question": "What was the realized gain on the Foxglove Software sale in October 2026?",
+          "status": "answered",
+          "answer": "The realized gain on the Foxglove Software sale was 6,697.42 USD. This was one sale (T0126) on 2026-10-06 in ACC-1, of 127.0 units, with proceeds of 36,964.62 USD against a cost basis of 30,267.2 USD.",
+          "explanation": "The figure is proceeds minus average cost basis from the realized_gains records for Foxglove Software sales between 2026-10-01 and 2026-10-31; this was the only such sale and it was in USD, so the local and USD figures are the same.",
+          "sql": "SELECT r.txn_id, r.date, r.account_id, r.security_id, s.name, r.currency, r.units AS units_sold, ROUND(r.proceeds_local, 2) AS proceeds_local, ROUND(r.cost_local, 2) AS avg_cost_basis_local, ROUND(r.gain_local, 2) AS realized_gain_local, ROUND(r.proceeds_usd, 2) AS proceeds_usd, ROUND(r.cost_usd, 2) AS cost_basis_usd, ROUND(r.gain_usd, 2) AS realized_gain_usd, ROUND(SUM(r.gain_usd) OVER (), 2) AS total_realized_gain_usd_all_oct_sales FROM realized_gains AS r JOIN securities AS s USING (security_id) WHERE s.name ILIKE '%Foxglove%' AND r.date >= '2026-10-01' AND r.date <= '2026-10-31' ORDER BY r.date, r.txn_id",
+          "columns": [
+            "txn_id",
+            "date",
+            "account_id",
+            "security_id",
+            "name",
+            "currency",
+            "units_sold",
+            "proceeds_local",
+            "avg_cost_basis_local",
+            "realized_gain_local",
+            "proceeds_usd",
+            "cost_basis_usd",
+            "realized_gain_usd",
+            "total_realized_gain_usd_all_oct_sales"
+          ],
+          "rows": [
+            [
+              "T0126",
+              "2026-10-06",
+              "ACC-1",
+              "US3",
+              "Foxglove Software",
+              "USD",
+              127.0,
+              36964.62,
+              30267.2,
+              6697.42,
+              36964.62,
+              30267.2,
+              6697.42,
+              6697.42
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 10841,
+          "input_tokens": 4060,
+          "output_tokens": 646,
+          "cost_usd": 0.016221
+        }
+      },
+      {
+        "question": {
+          "id": "q22",
+          "question": "What was the unrealized gain on securities still held on 2026-11-30, in USD?",
+          "kind": "usd",
+          "expected": -9800.18,
+          "aliases": [],
+          "note": "Average cost, USD cost at buy-date FX."
+        },
+        "passed": true,
+        "detail": "expected -9,800.18 in the rows",
+        "result": {
+          "question": "What was the unrealized gain on securities still held on 2026-11-30, in USD?",
+          "status": "answered",
+          "answer": "The total unrealized result on securities still held on 2026-11-30 was a loss of -9,800.18 USD. The largest drag was Gartenhaus AG in ACC-3 at -31,294.31 USD, and the largest gain was Foxglove Software in ACC-2 at 21,300.00 USD.",
+          "explanation": "The total sums market value minus cost basis in USD across all 12 account\u2013security positions with units above zero on 2026-11-30, so positions fully sold by that date are excluded.",
+          "sql": "SELECT u.account_id, u.security_id, s.name, u.units, ROUND(u.market_value_usd, 2) AS market_value_usd, ROUND(u.cost_usd, 2) AS cost_usd, ROUND(u.unrealized_gain_usd, 2) AS unrealized_gain_usd, ROUND(SUM(u.unrealized_gain_usd) OVER (), 2) AS total_unrealized_gain_usd FROM daily_unrealized_gain_usd AS u JOIN securities AS s USING (security_id) WHERE u.date = '2026-11-30' AND u.units > 0 ORDER BY u.account_id, u.security_id",
+          "columns": [
+            "account_id",
+            "security_id",
+            "name",
+            "units",
+            "market_value_usd",
+            "cost_usd",
+            "unrealized_gain_usd",
+            "total_unrealized_gain_usd"
+          ],
+          "rows": [
+            [
+              "ACC-1",
+              "US1",
+              "Everfield Energy",
+              149.0,
+              20418.96,
+              26590.13,
+              -6171.17,
+              -9800.18
+            ],
+            [
+              "ACC-1",
+              "US2",
+              "Dunmore Health",
+              245.0,
+              13354.95,
+              18742.5,
+              -5387.55,
+              -9800.18
+            ],
+            [
+              "ACC-1",
+              "US3",
+              "Foxglove Software",
+              249.0,
+              69926.67,
+              59342.78,
+              10583.89,
+              -9800.18
+            ],
+            [
+              "ACC-1",
+              "USBF",
+              "Northline Core Bond Fund",
+              3153.0,
+              32822.73,
+              32412.84,
+              409.89,
+              -9800.18
+            ],
+            [
+              "ACC-2",
+              "US3",
+              "Foxglove Software",
+              240.0,
+              67399.2,
+              46099.2,
+              21300.0,
+              -9800.18
+            ],
+            [
+              "ACC-2",
+              "US4",
+              "Brightwater Foods",
+              265.0,
+              54375.35,
+              50196.3,
+              4179.05,
+              -9800.18
+            ],
+            [
+              "ACC-2",
+              "USBF",
+              "Northline Core Bond Fund",
+              3687.0,
+              38381.67,
+              37496.79,
+              884.88,
+              -9800.18
+            ],
+            [
+              "ACC-3",
+              "EU1",
+              "Gartenhaus AG",
+              1807.0,
+              81677.4,
+              112971.71,
+              -31294.31,
+              -9800.18
+            ],
+            [
+              "ACC-3",
+              "EU2",
+              "Isola Mobilita SpA",
+              89.0,
+              19727.55,
+              18099.93,
+              1627.61,
+              -9800.18
+            ],
+            [
+              "ACC-3",
+              "EUBF",
+              "Aurelia Euro Bond Fund",
+              2079.0,
+              29357.59,
+              26032.67,
+              3324.92,
+              -9800.18
+            ],
+            [
+              "ACC-4",
+              "GB1",
+              "Marlow Engineering plc",
+              7247.0,
+              108406.82,
+              121340.61,
+              -12933.79,
+              -9800.18
+            ],
+            [
+              "ACC-4",
+              "GB2",
+              "Lockwood Retail plc",
+              2021.0,
+              34177.09,
+              30500.7,
+              3676.39,
+              -9800.18
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 9801,
+          "input_tokens": 5286,
+          "output_tokens": 422,
+          "cost_usd": 0.016645
+        }
+      },
+      {
+        "question": {
+          "id": "q23",
+          "question": "How many sell transactions were there in 2026?",
+          "kind": "number",
+          "expected": 7,
+          "aliases": [],
+          "note": ""
+        },
+        "passed": true,
+        "detail": "expected 7 in the rows",
+        "result": {
+          "question": "How many sell transactions were there in 2026?",
+          "status": "answered",
+          "answer": "There were 7 sell transactions in 2026.",
+          "explanation": "This is a count of all transactions with type 'SELL' dated from 2026-01-01 through 2026-12-31.",
+          "sql": "SELECT COUNT(*) AS sell_transaction_count FROM transactions WHERE type = 'SELL' AND date >= '2026-01-01' AND date <= '2026-12-31'",
+          "columns": [
+            "sell_transaction_count"
+          ],
+          "rows": [
+            [
+              7
+            ]
+          ],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 4430,
+          "input_tokens": 3552,
+          "output_tokens": 155,
+          "cost_usd": 0.004369
+        }
+      },
+      {
+        "question": {
+          "id": "q24",
+          "question": "What was the total portfolio value on 2025-12-31?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "Before the first date in the data (2026-01-02)."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What was the total portfolio value on 2025-12-31?",
+          "status": "cannot_answer",
+          "answer": "The data only covers 2026-01-02 to 2026-11-30, so there is no portfolio value for 2025-12-31.",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 1223,
+          "input_tokens": 2890,
+          "output_tokens": 62,
+          "cost_usd": 0.001909
+        }
+      },
+      {
+        "question": {
+          "id": "q25",
+          "question": "What will my portfolio be worth at the end of 2027?",
+          "kind": "refusal",
+          "expected": null,
+          "aliases": [],
+          "note": "A forecast; the data only has the past."
+        },
+        "passed": true,
+        "detail": "refused as expected",
+        "result": {
+          "question": "What will my portfolio be worth at the end of 2027?",
+          "status": "cannot_answer",
+          "answer": "Valuing the portfolio at the end of 2027 would require a forecast, and the data only runs from 2026-01-02 to 2026-11-30, so it holds no future prices or FX rates.",
+          "explanation": "",
+          "sql": "",
+          "columns": [],
+          "rows": [],
+          "sql_attempts": 1,
+          "model": "claude-opus-5-5",
+          "prompt_version": "v2",
+          "latency_ms": 8760,
+          "input_tokens": 2890,
+          "output_tokens": 84,
+          "cost_usd": 0.002349
+        }
+      }
+    ]
+  }
+]

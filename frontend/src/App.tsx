@@ -1,122 +1,163 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react'
+import { askQuestionStream, getHealth } from './api'
+import { Header } from './components/Header'
+import { QuestionForm } from './components/QuestionForm'
+import { ScrollRail } from './components/ScrollRail'
+import { SuggestionChips } from './components/SuggestionChips'
+import { Turn, type TurnData } from './components/Turn'
+import { formatDate } from './lib/format'
+import type { Health, Power, PromptVersion } from './types'
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [health, setHealth] = useState<Health | null>(null)
+  const [healthError, setHealthError] = useState(false)
+  const [promptVersion, setPromptVersion] = useState<PromptVersion>('v2')
+  const [power, setPower] = useState<Power>('deep')
+  const [turns, setTurns] = useState<TurnData[]>([])
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+  // On first load: check the backend, and learn the data range and the model.
+  useEffect(() => {
+    getHealth()
+      .then((result) => {
+        setHealth(result)
+        setPower(result.default_power)
+      })
+      .catch(() => setHealthError(true))
+  }, [])
+
+  const busy = turns.some((turn) => turn.state === 'loading')
+
+  /** Changes one turn in the list, by id. */
+  function updateTurn(id: number, change: (turn: TurnData) => TurnData) {
+    setTurns((previous) => previous.map((turn) => (turn.id === id ? change(turn) : turn)))
+  }
+
+  async function ask(text: string) {
+    const question = text.trim()
+    if (!question || busy) return
+
+    const id = Date.now()
+    setTurns((previous) => [
+      ...previous,
+      { id, question, promptVersion, power, startedAt: id, events: [], state: 'loading' },
+    ])
+
+    try {
+      const response = await askQuestionStream(question, promptVersion, power, (event) =>
+        updateTurn(id, (turn) => ({ ...turn, events: [...turn.events, { ...event, at: Date.now() }] })),
+      )
+      updateTurn(id, (turn) => ({ ...turn, state: 'done', response, finishedAt: Date.now() }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      updateTurn(id, (turn) => ({ ...turn, state: 'failed', error: message, finishedAt: Date.now() }))
+    }
+  }
+
+  const form = (
+    <QuestionForm
+      onAsk={ask}
+      busy={busy}
+      promptVersion={promptVersion}
+      onPromptVersionChange={setPromptVersion}
+      power={power}
+      onPowerChange={setPower}
+      autoFocus
+    />
+  )
+
+  // Before the first question: the photo across the top fading into the page, question in the middle.
+  if (turns.length === 0) {
+    return (
+      <div className="relative flex min-h-svh flex-col overflow-hidden">
+        <HeroPhoto className="h-[78vh]" fadeTo="bottom" />
+        <Header health={health} healthError={healthError} />
+
+        <main className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 pt-24 pb-24">
+          <p className="animate-rise text-sm text-ink-soft">{greeting()}</p>
+          <h1 className="mt-2 animate-rise text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-balance [animation-delay:60ms] sm:text-[42px]">
+            What would you like to know about the portfolio?
+          </h1>
+          <p className="mt-4 max-w-md animate-rise leading-relaxed text-ink-soft/80 [animation-delay:120ms]">
+            Four accounts
+            {health ? `, ${formatDate(health.data_from)} to ${formatDate(health.data_to)}` : ''}. Every answer
+            comes with the SQL and the rows behind it.
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
 
-      <div className="ticks"></div>
+          <div className="mt-8">
+            <SuggestionChips onPick={ask} disabled={busy} />
+          </div>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+          <div className="mt-4 animate-rise [animation-delay:160ms]">{form}</div>
+        </main>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+        <Footer />
+      </div>
+    )
+  }
+
+  // After the first question: the thread, with the question box pinned to the bottom over a strip of the photo.
+  return (
+    <div className="min-h-svh">
+      <Header health={health} healthError={healthError} onReset={busy ? undefined : () => setTurns([])} solid />
+      <ScrollRail />
+      <main className="mx-auto max-w-3xl px-5 pt-10 pb-64">
+        <div className="space-y-20">
+          {turns.map((turn) => (
+            <Turn key={turn.id} turn={turn} />
+          ))}
+        </div>
+      </main>
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-52 bg-linear-to-t from-canvas via-canvas/90 to-transparent">
+        <HeroPhoto className="h-full" fadeTo="top" />
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-20 px-5 pb-6">
+        <div className="mx-auto max-w-3xl">{form}</div>
+      </div>
+    </div>
   )
 }
 
-export default App
+/** "Good morning", "Good afternoon" or "Good evening", from the visitor's clock. */
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
+}
+
+/**
+ * The background photo (public/hero-gradient.jpg, "Abstract blend of blue, yellow, and white colors"
+ * by Universtock on Unsplash, free under the Unsplash License). A CSS mask fades it into the page.
+ */
+function HeroPhoto({ className, fadeTo }: { className: string; fadeTo: 'top' | 'bottom' }) {
+  const mask =
+    fadeTo === 'bottom'
+      ? '[mask-image:linear-gradient(to_bottom,black_0%,black_25%,transparent_100%)]'
+      : '[mask-image:linear-gradient(to_top,black_0%,transparent_100%)]'
+  return (
+    <img
+      src="/hero-gradient.jpg"
+      alt=""
+      aria-hidden
+      className={`pointer-events-none absolute inset-x-0 ${fadeTo === 'bottom' ? 'top-0' : 'bottom-0'} w-full object-cover ${mask} ${className}`}
+    />
+  )
+}
+
+/** Small print along the bottom, including the photo credit. */
+function Footer() {
+  return (
+    <footer className="relative z-10 flex items-center justify-between px-5 pb-5 text-xs text-faint sm:px-8">
+      <span>Numbers come from SQL, never from the model</span>
+      <a
+        href="https://unsplash.com/photos/abstract-blend-of-blue-yellow-and-white-colors-wyG8S7UQZww"
+        target="_blank"
+        rel="noreferrer"
+        className="hidden transition-colors hover:text-ink sm:inline"
+      >
+        Photo by Universtock on Unsplash
+      </a>
+    </footer>
+  )
+}

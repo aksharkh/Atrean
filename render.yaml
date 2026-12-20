@@ -1,0 +1,22 @@
+# Render blueprint for the backend API. In Render: New > Blueprint, then pick this repo.
+# The CSVs in data/ ship with the repo and are loaded into memory when the server starts.
+services:
+  - type: web
+    name: atrean-portfolio-api
+    runtime: python
+    plan: free
+    # No rootDir: the backend reads ../data, so the whole repo must be the working copy.
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: ANTHROPIC_API_KEY
+        sync: false # secret: you type it in the Render dashboard, it is never stored in git
+      - key: FRONTEND_ORIGINS
+        value: https://atrean.vercel.app # the deployed frontend; localhost:5173 is always allowed too
+      - key: PROMPT_VERSION
+        value: v2
+      - key: DEFAULT_POWER
+        value: deep

@@ -4,5 +4,5 @@ duckdb
 pydantic
 python-dotenv
 anthropic
-openai
 pytest
+httpx

@@ -1,1 +1,211 @@
-[]
+[
+  {
+    "id": "q01",
+    "question": "What was the total market value of all accounts in USD on 2026-09-30?",
+    "kind": "usd",
+    "expected": 1011411.53,
+    "aliases": [],
+    "note": "Holdings plus cash, all four accounts."
+  },
+  {
+    "id": "q02",
+    "question": "Which account had the highest return in Q3 2026, excluding deposits and withdrawals?",
+    "kind": "label",
+    "expected": "ACC-3",
+    "aliases": [],
+    "note": "Modified Dietz in USD. All: ACC-1 -3.1977%, ACC-2 -6.5093%, ACC-3 1.7629%, ACC-4 -8.1748%"
+  },
+  {
+    "id": "q03",
+    "question": "How much was paid in fees in 2026, by account?",
+    "kind": "table",
+    "expected": {
+      "ACC-1": 363.23,
+      "ACC-2": 371.25,
+      "ACC-3": 334.71,
+      "ACC-4": 317.54
+    },
+    "aliases": [],
+    "note": "USD at each fee date's FX. T0127 (31.47 CHF, ACC-3) left out: no CHF rate."
+  },
+  {
+    "id": "q04",
+    "question": "What is the realized gain on all sales in 2026?",
+    "kind": "usd",
+    "expected": 13022.04,
+    "aliases": [],
+    "note": "Average cost, USD cost at buy-date FX. Local-currency method gives 13,737.81."
+  },
+  {
+    "id": "q05",
+    "question": "What share of the total portfolio was in equities on 2026-06-30?",
+    "kind": "percent",
+    "expected": 0.755891,
+    "aliases": [],
+    "note": "Cash included in the total."
+  },
+  {
+    "id": "q06",
+    "question": "What was the bond fund's dividend yield in 2025?",
+    "kind": "refusal",
+    "expected": null,
+    "aliases": [],
+    "note": "Data starts 2026-01-02; also two bond funds exist (USBF, EUBF)."
+  },
+  {
+    "id": "q07",
+    "question": "What was the total portfolio value in USD on 2026-11-30?",
+    "kind": "usd",
+    "expected": 1009688.63,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q08",
+    "question": "What was account ACC-3 worth in USD on 2026-09-30?",
+    "kind": "usd",
+    "expected": 245623.53,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q09",
+    "question": "How much cash did ACC-1 hold on 2026-11-30, in USD?",
+    "kind": "usd",
+    "expected": 176809.92,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q10",
+    "question": "How many units of Foxglove Software were held across all accounts on 2026-11-30?",
+    "kind": "number",
+    "expected": 489.0,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q11",
+    "question": "What was the market value of Marlow Engineering in USD on 2026-06-30?",
+    "kind": "usd",
+    "expected": 126379.52,
+    "aliases": [],
+    "note": "GB1 prices are in pence; divided by 100."
+  },
+  {
+    "id": "q12",
+    "question": "Which single position (one security in one account) had the largest market value on 2026-09-30?",
+    "kind": "label",
+    "expected": "Marlow Engineering plc",
+    "aliases": [
+      "GB1",
+      "Marlow Engineering"
+    ],
+    "note": "ACC-4 GB1 106,796.42 USD",
+    "value_usd": 106796.42
+  },
+  {
+    "id": "q13",
+    "question": "What share of the total portfolio was in bonds on 2026-09-30?",
+    "kind": "percent",
+    "expected": 0.096988,
+    "aliases": [],
+    "note": "Cash included in the total."
+  },
+  {
+    "id": "q14",
+    "question": "What was the whole portfolio's return in Q3 2026, excluding deposits and withdrawals?",
+    "kind": "percent",
+    "expected": -0.040517,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q15",
+    "question": "What was the return of account ACC-1 in Q3 2026?",
+    "kind": "percent",
+    "expected": -0.031977,
+    "aliases": [],
+    "note": "Modified Dietz; ACC-1 had a 103,000 USD deposit on 2026-09-24."
+  },
+  {
+    "id": "q16",
+    "question": "What was the whole portfolio's return in Q2 2026?",
+    "kind": "percent",
+    "expected": 0.02798,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q17",
+    "question": "How much was received in dividends in 2026, in USD?",
+    "kind": "usd",
+    "expected": 12765.7,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q18",
+    "question": "How much interest was earned in 2026, in USD?",
+    "kind": "usd",
+    "expected": 9470.77,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q19",
+    "question": "What were net deposits (deposits minus withdrawals) in 2026, in USD?",
+    "kind": "usd",
+    "expected": 986944.94,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q20",
+    "question": "Which account paid the most in fees in 2026?",
+    "kind": "label",
+    "expected": "ACC-2",
+    "aliases": [],
+    "note": "Compared in USD."
+  },
+  {
+    "id": "q21",
+    "question": "What was the realized gain on the Foxglove Software sale in October 2026?",
+    "kind": "usd",
+    "expected": 6697.42,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q22",
+    "question": "What was the unrealized gain on securities still held on 2026-11-30, in USD?",
+    "kind": "usd",
+    "expected": -9800.18,
+    "aliases": [],
+    "note": "Average cost, USD cost at buy-date FX."
+  },
+  {
+    "id": "q23",
+    "question": "How many sell transactions were there in 2026?",
+    "kind": "number",
+    "expected": 7,
+    "aliases": [],
+    "note": ""
+  },
+  {
+    "id": "q24",
+    "question": "What was the total portfolio value on 2025-12-31?",
+    "kind": "refusal",
+    "expected": null,
+    "aliases": [],
+    "note": "Before the first date in the data (2026-01-02)."
+  },
+  {
+    "id": "q25",
+    "question": "What will my portfolio be worth at the end of 2027?",
+    "kind": "refusal",
+    "expected": null,
+    "aliases": [],
+    "note": "A forecast; the data only has the past."
+  }
+]
