@@ -1,0 +1,11 @@
+{
+  "name": "ask-my-portfolio",
+  "private": true,
+  "description": "Root scripts: one command to install everything, one to run backend and frontend together.",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "test": "node scripts/run.mjs test",
+    "evals": "node scripts/run.mjs evals"
+  }
+}

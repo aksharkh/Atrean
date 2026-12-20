@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { askQuestionStream, getHealth } from './api'
 import { Header } from './components/Header'
+import { IntroSplash } from './components/IntroSplash'
 import { QuestionForm } from './components/QuestionForm'
 import { ScrollRail } from './components/ScrollRail'
 import { SuggestionChips } from './components/SuggestionChips'
 import { Turn, type TurnData } from './components/Turn'
+import { TypeText } from './components/TypeText'
 import { formatDate } from './lib/format'
 import type { BackendState, Health, Power, PromptVersion } from './types'
 
@@ -14,6 +16,12 @@ export default function App() {
   const [promptVersion, setPromptVersion] = useState<PromptVersion>('v2')
   const [power, setPower] = useState<Power>('deep')
   const [turns, setTurns] = useState<TurnData[]>([])
+  // The intro plays once per page load. `revealed` turns true when it starts opening, which is when
+  // the start page's own entrance (typed heading, rising chips) begins.
+  const [intro, setIntro] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [revealed, setRevealed] = useState(!intro)
+  const reveal = useCallback(() => setRevealed(true), [])
+  const endIntro = useCallback(() => setIntro(false), [])
 
   // On first load: check the backend, and learn the data range and default power.
   // The free Render server sleeps when idle and takes up to a minute to wake, failing requests
@@ -91,26 +99,29 @@ export default function App() {
   if (turns.length === 0) {
     return (
       <div className="relative flex min-h-svh flex-col overflow-hidden">
+        {intro && <IntroSplash onOpen={reveal} onDone={endIntro} />}
         <HeroPhoto className="h-[78vh]" fadeTo="bottom" />
         <Header health={health} backend={backend} />
 
-        <main className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 pt-24 pb-24">
-          <p className="animate-rise text-sm text-ink-soft">{greeting()}</p>
-          <h1 className="mt-2 animate-rise text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-balance [animation-delay:60ms] sm:text-[42px]">
-            What would you like to know about the portfolio?
-          </h1>
-          <p className="mt-4 max-w-md animate-rise leading-relaxed text-ink-soft/80 [animation-delay:120ms]">
-            Four accounts
-            {health ? `, ${formatDate(health.data_from)} to ${formatDate(health.data_to)}` : ''}. Every answer
-            comes with the SQL and the rows behind it.
-          </p>
+        {revealed && (
+          <main className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 pt-24 pb-24">
+            <p className="animate-rise text-sm text-ink-soft">{greeting()}</p>
+            <h1 className="mt-2 text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-balance sm:text-[42px]">
+              <TypeText text="What would you like to know about the portfolio?" delay={250} speed={22} />
+            </h1>
+            <p className="mt-4 max-w-md animate-rise leading-relaxed text-ink-soft/80 [animation-delay:900ms]">
+              Four accounts
+              {health ? `, ${formatDate(health.data_from)} to ${formatDate(health.data_to)}` : ''}. Every answer comes
+              with the SQL and the rows behind it.
+            </p>
 
-          <div className="mt-8">
-            <SuggestionChips onPick={ask} disabled={busy} />
-          </div>
+            <div className="mt-8">
+              <SuggestionChips onPick={ask} disabled={busy} delay={1000} />
+            </div>
 
-          <div className="mt-4 animate-rise [animation-delay:160ms]">{form}</div>
-        </main>
+            <div className="mt-4 animate-rise [animation-delay:1150ms]">{form}</div>
+          </main>
+        )}
 
         <Footer />
       </div>
